@@ -1,0 +1,615 @@
+"""
+views/order_new_view.py
+───────────────────────
+Halaman Input Pesanan Baru — KasirGorden Mobile (Flet 0.86+)
+"""
+
+import copy
+import threading
+import flet as ft
+from database.db import get_connection
+
+PRIMARY    = "#1A6EBD"
+SURFACE    = "#F6F8FB"
+CARD_BG    = "#FFFFFF"
+ON_SURFACE = "#1C1B1F"
+TEXT_2ND   = "#49454F"
+SUCCESS    = "#2E7D32"
+WARNING    = "#E65100"
+ERROR_C    = "#B3261E"
+OUTLINE    = "#79747E"
+AMBER      = "#FF8F00"
+NONE_VAL   = "-- Pilih Barang --"
+
+
+def _to_float(val) -> float:
+    try:
+        text = str(val).strip().replace(",", ".")
+        return float(text) if text else 0.0
+    except (ValueError, TypeError):
+        return 0.0
+
+
+def _load_master_barang() -> tuple[dict, dict]:
+    """Ambil data master barang dari DB. Return: (master_dict, harga_map)."""
+    master = {"Gorden": [], "Vitrase": [], "Aksesoris": []}
+    harga = {}
+    conn = None
+    try:
+        conn = get_connection()
+        cursor = conn.cursor()
+        cursor.execute("SELECT nama_barang, kategori, harga FROM barang ORDER BY nama_barang")
+        for nama, kat, harga_val in cursor.fetchall():
+            kat_c = str(kat).strip().capitalize()
+            if kat_c not in master:
+                kat_c = "Aksesoris"
+            if nama not in master[kat_c]:
+                master[kat_c].append(nama)
+            try:
+                harga[nama] = int(harga_val)
+            except (ValueError, TypeError):
+                harga[nama] = 0
+    except Exception as ex:
+        print(f"[OrderNew] load barang error: {ex}")
+    finally:
+        if conn:
+            conn.close()
+    return master, harga
+
+
+def _hitung_total(list_ruangan: list, harga_map: dict) -> int:
+    """Hitung total harga seluruh ruangan."""
+    total = 0
+    for r in list_ruangan:
+        g_l = _to_float(r.get("g_l"))
+        g_t = _to_float(r.get("g_t"))
+        v_l = _to_float(r.get("v_l"))
+        v_t = _to_float(r.get("v_t"))
+
+        if r.get("g_tipe") and r["g_tipe"] != NONE_VAL:
+            total += int(g_l * g_t * harga_map.get(r["g_tipe"], 0))
+
+        if r.get("v_tipe") and r["v_tipe"] != NONE_VAL and v_l > 0 and v_t > 0:
+            total += int(v_l * v_t * harga_map.get(r["v_tipe"], 0))
+
+        if r.get("a_batang") and r["a_batang"] != NONE_VAL and g_l > 0:
+            total += int((g_l + 0.2) * harga_map.get(r["a_batang"], 0))
+
+        if r.get("a_batang_v") and r["a_batang_v"] != NONE_VAL and v_l > 0:
+            total += int((v_l + 0.2) * harga_map.get(r["a_batang_v"], 0))
+
+        if r.get("a_renda") and r["a_renda"] != NONE_VAL:
+            total += int(g_l * harga_map.get(r["a_renda"], 0))
+
+        if r.get("a_ring") and r["a_ring"] != NONE_VAL:
+            total += int(g_l * 8 * harga_map.get(r["a_ring"], 0))
+
+        if r.get("a_tali") and r["a_tali"] != NONE_VAL:
+            total += int(2 * harga_map.get(r["a_tali"], 0))
+
+        if r.get("a_hook") and r["a_hook"] != NONE_VAL:
+            total += int(2 * harga_map.get(r["a_hook"], 0))
+
+    return total
+
+
+def order_new_view(page: ft.Page) -> ft.View:
+    """Membuat dan mengembalikan View Input Pesanan Baru."""
+
+    list_ruangan: list[dict] = []
+    harga_map: dict = {}
+    master_barang: dict = {"Gorden": [], "Vitrase": [], "Aksesoris": []}
+    idx_aktif: list[int] = [0]
+
+    def show_snack(message: str, bgcolor: str = SUCCESS, icon=None) -> None:
+        if icon:
+            content = ft.Row(
+                controls=[
+                    ft.Icon(icon, color=ft.Colors.WHITE),
+                    ft.Text(message, color=ft.Colors.WHITE),
+                ],
+                spacing=10,
+            )
+        else:
+            content = ft.Text(message, color=ft.Colors.WHITE)
+        page.show_dialog(ft.SnackBar(content=content, bgcolor=bgcolor, duration=3000))
+
+    def new_room_data(n: int) -> dict:
+        return {
+            "nama_ruang": f"Ruangan {n}",
+            "g_l": "", "g_t": "", "g_tipe": NONE_VAL,
+            "v_l": "", "v_t": "", "v_tipe": NONE_VAL,
+            "a_batang": NONE_VAL, "a_batang_v": NONE_VAL,
+            "a_renda": NONE_VAL, "a_ring": NONE_VAL,
+            "a_tali": NONE_VAL, "a_hook": NONE_VAL,
+        }
+
+    list_ruangan.append(new_room_data(1))
+
+    txt_nama = ft.TextField(
+        label="Nama Pembeli *",
+        hint_text="Nama lengkap pelanggan",
+        prefix_icon=ft.Icons.PERSON_OUTLINE,
+        border_radius=12,
+        filled=True,
+        fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+    )
+    txt_hp = ft.TextField(
+        label="No. HP / WA *",
+        hint_text="08xxxxxxxxxx",
+        prefix_icon=ft.Icons.PHONE_OUTLINED,
+        border_radius=12,
+        filled=True,
+        fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+        keyboard_type=ft.KeyboardType.PHONE,
+    )
+    txt_alamat = ft.TextField(
+        label="Alamat Pengiriman",
+        hint_text="Alamat lengkap pemasangan",
+        prefix_icon=ft.Icons.LOCATION_ON_OUTLINED,
+        border_radius=12,
+        filled=True,
+        fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+        multiline=True,
+        min_lines=1,
+        max_lines=3,
+    )
+
+    txt_nama_ruang = ft.TextField(
+        label="Nama Ruangan",
+        hint_text="Contoh: Kamar Utama",
+        border_radius=12,
+        filled=True,
+        fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+    )
+
+    txt_g_l = ft.TextField(
+        label="Lebar Gorden (m)",
+        keyboard_type=ft.KeyboardType.NUMBER,
+        border_radius=12,
+        filled=True,
+        expand=True,
+        fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+    )
+    txt_g_t = ft.TextField(
+        label="Tinggi Gorden (m)",
+        keyboard_type=ft.KeyboardType.NUMBER,
+        border_radius=12,
+        filled=True,
+        expand=True,
+        fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+    )
+    txt_v_l = ft.TextField(
+        label="Lebar Vitrase (m)",
+        keyboard_type=ft.KeyboardType.NUMBER,
+        border_radius=12,
+        filled=True,
+        expand=True,
+        fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+    )
+    txt_v_t = ft.TextField(
+        label="Tinggi Vitrase (m)",
+        keyboard_type=ft.KeyboardType.NUMBER,
+        border_radius=12,
+        filled=True,
+        expand=True,
+        fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+    )
+
+    def make_dd(label: str, options: list[str]) -> ft.Dropdown:
+        return ft.Dropdown(
+            label=label,
+            options=[ft.dropdown.Option(NONE_VAL)] + [ft.dropdown.Option(o) for o in options],
+            value=NONE_VAL,
+            border_radius=12,
+            filled=True,
+            fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
+            text_size=14,
+        )
+
+    dd_g_tipe = make_dd("Jenis Kain Gorden", master_barang["Gorden"])
+    dd_v_tipe = make_dd("Jenis Kain Vitrase", master_barang["Vitrase"])
+    dd_a_batang = make_dd("Rel/Batang Gorden", master_barang["Aksesoris"])
+    dd_a_batang_v = make_dd("Rel/Batang Vitrase", master_barang["Aksesoris"])
+    dd_a_renda = make_dd("Renda/Poni Gorden", master_barang["Aksesoris"])
+    dd_a_ring = make_dd("Ring Gorden", master_barang["Aksesoris"])
+    dd_a_tali = make_dd("Tali Gorden", master_barang["Aksesoris"])
+    dd_a_hook = make_dd("Hook/Kaitan", master_barang["Aksesoris"])
+
+    lbl_total = ft.Text("Rp 0", size=20, weight=ft.FontWeight.W_800, color=SUCCESS)
+    row_tabs = ft.Row(scroll=ft.ScrollMode.AUTO, spacing=8)
+
+    def rebuild_tabs():
+        row_tabs.controls.clear()
+        for i, r in enumerate(list_ruangan):
+            active = i == idx_aktif[0]
+            chip = ft.Container(
+                content=ft.Text(
+                    r["nama_ruang"],
+                    size=12,
+                    color=ft.Colors.WHITE if active else PRIMARY,
+                    weight=ft.FontWeight.W_600,
+                ),
+                bgcolor=PRIMARY if active else ft.Colors.with_opacity(0.1, PRIMARY),
+                border=ft.Border.all(1, PRIMARY),
+                border_radius=20,
+                padding=ft.Padding.symmetric(horizontal=14, vertical=7),
+                on_click=lambda e, idx=i: switch_room(idx),
+                ink=True,
+            )
+            row_tabs.controls.append(chip)
+        row_tabs.controls.append(
+            ft.IconButton(
+                icon=ft.Icons.ADD_CIRCLE_OUTLINE_ROUNDED,
+                icon_color=PRIMARY,
+                tooltip="Tambah Ruangan",
+                on_click=lambda e: tambah_ruangan(),
+            )
+        )
+
+    def save_current_to_memory():
+        idx = idx_aktif[0]
+        if idx >= len(list_ruangan):
+            return
+        r = list_ruangan[idx]
+        r["nama_ruang"] = txt_nama_ruang.value or f"Ruangan {idx + 1}"
+        r["g_l"] = txt_g_l.value or ""
+        r["g_t"] = txt_g_t.value or ""
+        r["g_tipe"] = dd_g_tipe.value or NONE_VAL
+        r["v_l"] = txt_v_l.value or ""
+        r["v_t"] = txt_v_t.value or ""
+        r["v_tipe"] = dd_v_tipe.value or NONE_VAL
+        r["a_batang"] = dd_a_batang.value or NONE_VAL
+        r["a_batang_v"] = dd_a_batang_v.value or NONE_VAL
+        r["a_renda"] = dd_a_renda.value or NONE_VAL
+        r["a_ring"] = dd_a_ring.value or NONE_VAL
+        r["a_tali"] = dd_a_tali.value or NONE_VAL
+        r["a_hook"] = dd_a_hook.value or NONE_VAL
+
+    def load_room_to_form(idx: int):
+        r = list_ruangan[idx]
+        txt_nama_ruang.value = r["nama_ruang"]
+        txt_g_l.value = r["g_l"]
+        txt_g_t.value = r["g_t"]
+        dd_g_tipe.value = r["g_tipe"]
+        txt_v_l.value = r["v_l"]
+        txt_v_t.value = r["v_t"]
+        dd_v_tipe.value = r["v_tipe"]
+        dd_a_batang.value = r["a_batang"]
+        dd_a_batang_v.value = r["a_batang_v"]
+        dd_a_renda.value = r["a_renda"]
+        dd_a_ring.value = r["a_ring"]
+        dd_a_tali.value = r["a_tali"]
+        dd_a_hook.value = r["a_hook"]
+        update_total()
+
+    def update_total(e=None):
+        save_current_to_memory()
+        total = _hitung_total(list_ruangan, harga_map)
+        lbl_total.value = f"Rp {total:,}".replace(",", ".")
+        try:
+            page.update()
+        except Exception:
+            pass
+
+    def switch_room(idx: int):
+        save_current_to_memory()
+        idx_aktif[0] = idx
+        load_room_to_form(idx)
+        rebuild_tabs()
+        page.update()
+
+    def tambah_ruangan():
+        save_current_to_memory()
+        n = len(list_ruangan) + 1
+        list_ruangan.append(new_room_data(n))
+        idx_aktif[0] = n - 1
+        load_room_to_form(idx_aktif[0])
+        rebuild_tabs()
+        page.update()
+
+    def hapus_ruangan(e=None):
+        if len(list_ruangan) <= 1:
+            show_snack("Minimal harus ada 1 ruangan.", bgcolor=WARNING)
+            return
+        list_ruangan.pop(idx_aktif[0])
+        idx_aktif[0] = max(0, idx_aktif[0] - 1)
+        load_room_to_form(idx_aktif[0])
+        rebuild_tabs()
+        update_total()
+
+    for wdg in [txt_g_l, txt_g_t, txt_v_l, txt_v_t]:
+        wdg.on_change = update_total
+    for dd in [
+        dd_g_tipe, dd_v_tipe, dd_a_batang, dd_a_batang_v,
+        dd_a_renda, dd_a_ring, dd_a_tali, dd_a_hook,
+    ]:
+        dd.on_select = update_total
+
+    def on_nama_ruang_change(e):
+        list_ruangan[idx_aktif[0]]["nama_ruang"] = txt_nama_ruang.value or f"Ruangan {idx_aktif[0] + 1}"
+        rebuild_tabs()
+        page.update()
+
+    txt_nama_ruang.on_change = on_nama_ruang_change
+
+    btn_simpan = ft.ElevatedButton(
+        content=ft.Text(
+            "SIMPAN PESANAN",
+            color=ft.Colors.WHITE,
+            size=14,
+            weight=ft.FontWeight.W_700,
+            style=ft.TextStyle(letter_spacing=1),
+        ),
+        style=ft.ButtonStyle(
+            bgcolor={
+                ft.ControlState.DEFAULT: SUCCESS,
+                ft.ControlState.HOVERED: "#1B5E20",
+                ft.ControlState.DISABLED: ft.Colors.GREY_400,
+            },
+            shape=ft.RoundedRectangleBorder(radius=14),
+            elevation={ft.ControlState.DEFAULT: 4},
+            padding=ft.Padding.symmetric(vertical=16),
+        ),
+        expand=True,
+    )
+
+    def _do_save(nama_pembeli: str, no_hp: str, alamat: str, snapshot_ruangan: list[dict], total_bayar: int):
+        conn = None
+        try:
+            conn = get_connection()
+            cursor = conn.cursor()
+            cursor.execute(
+                "INSERT INTO pesanan (nama_pembeli, no_hp, alamat, total_bayar) VALUES (?, ?, ?, ?)",
+                (nama_pembeli, no_hp, alamat, total_bayar),
+            )
+            id_pesanan = cursor.lastrowid
+
+            for r in snapshot_ruangan:
+                batang_str = f"Gorden: {r['a_batang']} | Vitrase: {r['a_batang_v']}"
+                tali_str = f"Tali: {r['a_tali']} | Hook: {r['a_hook']}"
+                cursor.execute(
+                    """
+                    INSERT INTO pesanan_detail (
+                        id_pesanan, nama_ruangan,
+                        gorden_lebar, gorden_tinggi, gorden_tipe,
+                        vitrase_lebar, vitrase_tinggi, vitrase_tipe,
+                        aksesoris_batangan, aksesoris_renda, aksesoris_ring, aksesoris_tali_hook
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        id_pesanan,
+                        r["nama_ruang"],
+                        _to_float(r["g_l"]),
+                        _to_float(r["g_t"]),
+                        r["g_tipe"],
+                        _to_float(r["v_l"]),
+                        _to_float(r["v_t"]),
+                        r["v_tipe"],
+                        batang_str,
+                        r["a_renda"],
+                        r["a_ring"],
+                        tali_str,
+                    ),
+                )
+
+            conn.commit()
+            page.run_task(_on_save_success, nama_pembeli)
+        except Exception as ex:
+            if conn:
+                conn.rollback()
+            page.run_task(_show_error_snack, f"Gagal simpan: {ex}")
+        finally:
+            if conn:
+                conn.close()
+
+    def _refresh_dropdowns():
+        opts_g = [ft.dropdown.Option(NONE_VAL)] + [ft.dropdown.Option(o) for o in master_barang["Gorden"]]
+        opts_v = [ft.dropdown.Option(NONE_VAL)] + [ft.dropdown.Option(o) for o in master_barang["Vitrase"]]
+        opts_a = [ft.dropdown.Option(NONE_VAL)] + [ft.dropdown.Option(o) for o in master_barang["Aksesoris"]]
+        dd_g_tipe.options = opts_g
+        dd_v_tipe.options = opts_v
+        dd_a_batang.options = opts_a
+        dd_a_batang_v.options = opts_a
+        dd_a_renda.options = opts_a
+        dd_a_ring.options = opts_a
+        dd_a_tali.options = opts_a
+        dd_a_hook.options = opts_a
+
+    async def _on_save_success(nama: str):
+        btn_simpan.disabled = False
+        txt_nama.value = ""
+        txt_hp.value = ""
+        txt_alamat.value = ""
+        list_ruangan.clear()
+        list_ruangan.append(new_room_data(1))
+        idx_aktif[0] = 0
+        _refresh_dropdowns()
+        load_room_to_form(0)
+        rebuild_tabs()
+        lbl_total.value = "Rp 0"
+        show_snack(f"Pesanan '{nama}' berhasil disimpan!", bgcolor=SUCCESS, icon=ft.Icons.CHECK_CIRCLE)
+        page.update()
+
+    async def _show_error_snack(msg: str):
+        btn_simpan.disabled = False
+        show_snack(msg, bgcolor=ERROR_C)
+        page.update()
+
+    def on_simpan_click(e):
+        nama_pembeli = txt_nama.value.strip() if txt_nama.value else ""
+        if not nama_pembeli:
+            show_snack("Nama pembeli wajib diisi!", bgcolor=ERROR_C)
+            return
+
+        save_current_to_memory()
+        snapshot_ruangan = copy.deepcopy(list_ruangan)
+        no_hp = (txt_hp.value or "").strip()
+        alamat = (txt_alamat.value or "").strip()
+        total_bayar = _hitung_total(snapshot_ruangan, harga_map)
+
+        btn_simpan.disabled = True
+        page.update()
+        threading.Thread(
+            target=_do_save,
+            args=(nama_pembeli, no_hp, alamat, snapshot_ruangan, total_bayar),
+            daemon=True,
+        ).start()
+
+    btn_simpan.on_click = on_simpan_click
+
+    async def _apply_master_barang(mb: dict, hm: dict) -> None:
+        nonlocal harga_map
+        master_barang["Gorden"] = mb["Gorden"]
+        master_barang["Vitrase"] = mb["Vitrase"]
+        master_barang["Aksesoris"] = mb["Aksesoris"]
+        harga_map = hm
+        _refresh_dropdowns()
+        try:
+            page.update()
+        except Exception:
+            pass
+
+    def _bg_load_barang():
+        mb, hm = _load_master_barang()
+        try:
+            page.run_task(_apply_master_barang, mb, hm)
+        except Exception:
+            pass
+
+    threading.Thread(target=_bg_load_barang, daemon=True).start()
+
+    rebuild_tabs()
+    load_room_to_form(0)
+
+    def section_card(title: str, icon, color: str, content: list) -> ft.Container:
+        return ft.Container(
+            content=ft.Column(
+                controls=[
+                    ft.Row(
+                        controls=[
+                            ft.Icon(icon, color=color, size=18),
+                            ft.Text(title, size=14, weight=ft.FontWeight.W_700, color=ON_SURFACE),
+                        ],
+                        spacing=8,
+                    ),
+                    ft.Divider(height=1, color=ft.Colors.with_opacity(0.15, OUTLINE)),
+                    *content,
+                ],
+                spacing=12,
+            ),
+            bgcolor=CARD_BG,
+            border_radius=16,
+            padding=16,
+            shadow=ft.BoxShadow(
+                blur_radius=8,
+                color=ft.Colors.with_opacity(0.07, ft.Colors.BLACK),
+                offset=ft.Offset(0, 2),
+            ),
+        )
+
+    app_bar = ft.AppBar(
+        leading=ft.IconButton(
+            icon=ft.Icons.ARROW_BACK_ROUNDED,
+            icon_color=ft.Colors.WHITE,
+            on_click=lambda e: page.run_task(page.push_route, "/dashboard"),
+        ),
+        title=ft.Text("Pesanan Baru", color=ft.Colors.WHITE, weight=ft.FontWeight.W_700, size=17),
+        bgcolor=PRIMARY,
+        automatically_imply_leading=False,
+    )
+
+    body = ft.ListView(
+        controls=[
+            section_card("Data Pelanggan", ft.Icons.PERSON_ROUNDED, PRIMARY, [txt_nama, txt_hp, txt_alamat]),
+            ft.Container(height=12),
+            ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Row(
+                            controls=[
+                                ft.Text("Ruangan", size=14, weight=ft.FontWeight.W_700, color=ON_SURFACE, expand=True),
+                                ft.TextButton(
+                                    content=ft.Row(
+                                        controls=[
+                                            ft.Icon(ft.Icons.DELETE_OUTLINE_ROUNDED, size=16, color=ERROR_C),
+                                            ft.Text("Hapus", size=12, color=ERROR_C),
+                                        ],
+                                        spacing=4,
+                                    ),
+                                    on_click=hapus_ruangan,
+                                ),
+                            ]
+                        ),
+                        row_tabs,
+                    ],
+                    spacing=8,
+                ),
+                bgcolor=CARD_BG,
+                border_radius=16,
+                padding=16,
+                shadow=ft.BoxShadow(
+                    blur_radius=8,
+                    color=ft.Colors.with_opacity(0.07, ft.Colors.BLACK),
+                    offset=ft.Offset(0, 2),
+                ),
+            ),
+            ft.Container(height=12),
+            section_card("Identitas Ruangan", ft.Icons.DOOR_FRONT_DOOR_ROUNDED, AMBER, [txt_nama_ruang]),
+            ft.Container(height=12),
+            section_card("Gorden", ft.Icons.BLINDS_ROUNDED, PRIMARY, [
+                ft.Row(controls=[txt_g_l, txt_g_t], spacing=10),
+                dd_g_tipe,
+                dd_a_batang,
+            ]),
+            ft.Container(height=12),
+            section_card("Vitrase", ft.Icons.CURTAINS_ROUNDED, "#AB47BC", [
+                ft.Row(controls=[txt_v_l, txt_v_t], spacing=10),
+                dd_v_tipe,
+                dd_a_batang_v,
+            ]),
+            ft.Container(height=12),
+            section_card("Aksesoris", ft.Icons.HARDWARE_ROUNDED, WARNING, [
+                dd_a_renda,
+                dd_a_ring,
+                dd_a_tali,
+                dd_a_hook,
+            ]),
+            ft.Container(height=16),
+            ft.Container(
+                content=ft.Column(
+                    controls=[
+                        ft.Row(
+                            controls=[
+                                ft.Text("Total Harga:", size=13, color=TEXT_2ND, expand=True),
+                                lbl_total,
+                            ]
+                        ),
+                        ft.Container(height=8),
+                        ft.Row(controls=[btn_simpan]),
+                    ],
+                    spacing=4,
+                ),
+                bgcolor=CARD_BG,
+                border_radius=16,
+                padding=16,
+                shadow=ft.BoxShadow(
+                    blur_radius=12,
+                    color=ft.Colors.with_opacity(0.12, ft.Colors.BLACK),
+                    offset=ft.Offset(0, 4),
+                ),
+            ),
+            ft.Container(height=24),
+        ],
+        padding=ft.Padding.symmetric(horizontal=16, vertical=12),
+        spacing=0,
+        expand=True,
+    )
+
+    return ft.View(
+        route="/order_new",
+        controls=[app_bar, body],
+        bgcolor=SURFACE,
+        padding=0,
+        scroll=ft.ScrollMode.AUTO,
+    )

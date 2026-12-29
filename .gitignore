@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# IDE & OS
+.idea/
+.vscode/
+desktop.ini
+Thumbs.db
+.DS_Store
+
+# Build & Runtime artifacts
+mobile/build/
+mobile/backups/
+*.log
+*.tmp
