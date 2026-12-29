@@ -1,7 +1,7 @@
 from datetime import datetime
 import os
 from PyQt6.QtCore import QPoint, Qt
-from PyQt6.QtGui import QAction
+from PyQt6.QtGui import QAction, QPixmap
 from PyQt6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -305,7 +305,7 @@ class DataBarang(QWidget):
                 item_kategori.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
                 foto_valid = bool(foto_path and os.path.exists(foto_path))
-                item_foto = QTableWidgetItem("Ada" if foto_valid else "-")
+                item_foto = QTableWidgetItem("" if foto_valid else "-")
                 item_foto.setData(Qt.ItemDataRole.UserRole, foto_path or "")
                 item_foto.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
@@ -323,6 +323,22 @@ class DataBarang(QWidget):
                 self.tabel.setItem(row_idx, 1, item_kategori)
                 self.tabel.setItem(row_idx, 2, item_foto)
                 self.tabel.setItem(row_idx, 3, item_harga)
+
+                if foto_valid:
+                    pm = QPixmap(foto_path)
+                    if not pm.isNull():
+                        lbl_thumb = QLabel()
+                        lbl_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                        lbl_thumb.setStyleSheet("background: transparent; padding: 2px;")
+                        lbl_thumb.setPixmap(
+                            pm.scaled(
+                                32,
+                                32,
+                                Qt.AspectRatioMode.KeepAspectRatio,
+                                Qt.TransformationMode.SmoothTransformation,
+                            )
+                        )
+                        self.tabel.setCellWidget(row_idx, 2, lbl_thumb)
 
             self.lbl_jumlah_barang.setText(f"{len(data)} barang")
         except Exception as e:

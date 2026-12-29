@@ -10,6 +10,7 @@ Halaman Simulasi Foto Pemasangan Gorden (Hybrid):
 from datetime import datetime
 import os
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -19,6 +20,7 @@ from PyQt6.QtWidgets import (
     QFormLayout,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -26,6 +28,8 @@ from PyQt6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSlider,
+    QTableWidget,
+    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -38,8 +42,9 @@ from database.db import (
     simpan_foto_pesanan,
 )
 from utils.ai_photo_service import render_with_gemini_ai
+from utils.curtain_renderer import render_curtain_layer
 from utils.theme import repolish, theme_manager
-from views.photo_canvas import PhotoEditorCanvas
+from views.photo_canvas import PhotoEditorCanvas, _pil_to_qpixmap
 
 NATURAL_SWATCHES = [
     ("Putih Tulang", "#F3F1EA"),
@@ -137,6 +142,7 @@ class SimulasiFotoWidget(QWidget):
         super().__init__()
         self._layer_uid_counter = 0
         self._barang_cache: list[tuple] = []
+        self._thumb_cache: dict[tuple, QPixmap] = {}
         self._updating_controls = False
         self._ai_worker: _AIRenderWorker | None = None
 
@@ -228,7 +234,7 @@ class SimulasiFotoWidget(QWidget):
         # Kolom Kanan: Panel Kontrol Scrollable
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
-        right_scroll.setFixedWidth(316)
+        right_scroll.setFixedWidth(348)
 
         right_body = QWidget()
         right_lay = QVBoxLayout(right_body)
@@ -249,28 +255,53 @@ class SimulasiFotoWidget(QWidget):
             v.addWidget(sep)
             return card, v
 
-        # 1. Kartu Pasang dari Data Barang
+        # 1. Kartu Pasang dari Data Barang (Tabel Gambar + Nama)
         card_add, lay_add = _panel_card("Pasang dari Data Barang")
-        lbl_k = QLabel("Kategori")
-        lbl_k.setProperty("role", "fieldLabel")
-        self.combo_kat_sim = QComboBox()
-        self.combo_kat_sim.addItems(["Gorden", "Vitrase", "Batangan", "Aksesoris"])
-        self.combo_kat_sim.currentTextChanged.connect(self._filter_combo_barang)
 
-        lbl_b = QLabel("Pilih Barang")
-        lbl_b.setProperty("role", "fieldLabel")
-        self.combo_barang_sim = QComboBox()
+        row_filter = QHBoxLayout()
+        row_filter.setSpacing(6)
+        self.combo_kat_sim = QComboBox()
+        self.combo_kat_sim.addItems(["Semua", "Gorden", "Vitrase", "Batangan", "Aksesoris"])
+        self.combo_kat_sim.setFixedWidth(104)
+        self.combo_kat_sim.currentTextChanged.connect(lambda _t: self._isi_tabel_barang())
+
+        self.input_cari_sim = QLineEdit()
+        self.input_cari_sim.setPlaceholderText("Cari barang...")
+        self.input_cari_sim.textChanged.connect(lambda _t: self._isi_tabel_barang())
+
+        row_filter.addWidget(self.combo_kat_sim)
+        row_filter.addWidget(self.input_cari_sim, 1)
+        lay_add.addLayout(row_filter)
+
+        self.tabel_barang_sim = QTableWidget()
+        self.tabel_barang_sim.setColumnCount(2)
+        self.tabel_barang_sim.setHorizontalHeaderLabels(["Gambar", "Nama Barang"])
+        self.tabel_barang_sim.setAlternatingRowColors(True)
+        self.tabel_barang_sim.setShowGrid(False)
+        self.tabel_barang_sim.verticalHeader().setVisible(False)
+        self.tabel_barang_sim.verticalHeader().setDefaultSectionSize(52)
+        self.tabel_barang_sim.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        self.tabel_barang_sim.setColumnWidth(0, 62)
+        self.tabel_barang_sim.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.tabel_barang_sim.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.tabel_barang_sim.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+        self.tabel_barang_sim.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.tabel_barang_sim.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.tabel_barang_sim.setMinimumHeight(196)
+        self.tabel_barang_sim.setMaximumHeight(248)
+        self.tabel_barang_sim.cellDoubleClicked.connect(lambda r, _c: self.pasang_barang_dari_baris(r))
+        lay_add.addWidget(self.tabel_barang_sim)
+
+        lbl_tbl_hint = QLabel("Klik 2x pada barang untuk langsung memasang ke foto.")
+        lbl_tbl_hint.setProperty("role", "muted")
+        lbl_tbl_hint.setWordWrap(True)
+        lay_add.addWidget(lbl_tbl_hint)
 
         self.btn_pasang_layer = QPushButton("Pasang ke Foto")
         self.btn_pasang_layer.setProperty("variant", "primary")
         self.btn_pasang_layer.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_pasang_layer.setMinimumHeight(34)
         self.btn_pasang_layer.clicked.connect(self.pasang_barang_ke_foto)
-
-        lay_add.addWidget(lbl_k)
-        lay_add.addWidget(self.combo_kat_sim)
-        lay_add.addWidget(lbl_b)
-        lay_add.addWidget(self.combo_barang_sim)
         lay_add.addWidget(self.btn_pasang_layer)
         right_lay.addWidget(card_add)
 
@@ -421,22 +452,104 @@ class SimulasiFotoWidget(QWidget):
         except Exception as e:
             print(f"[Simulasi] Gagal memuat daftar barang: {e}")
             self._barang_cache = []
-        self._filter_combo_barang(self.combo_kat_sim.currentText())
+        self._thumb_cache.clear()
+        self._isi_tabel_barang()
 
-    def _filter_combo_barang(self, kategori: str) -> None:
-        self.combo_barang_sim.clear()
-        kat_norm = (kategori or "").strip().lower()
-        found = 0
-        for bid, nama, kat, harga, foto_path in self._barang_cache:
-            if (kat or "").strip().lower() == kat_norm:
-                tag = " [Foto]" if (foto_path and os.path.exists(foto_path)) else ""
-                self.combo_barang_sim.addItem(
-                    f"{nama}{tag}",
-                    {"id": bid, "nama": nama, "kategori": kat, "harga": harga, "foto_path": foto_path or ""},
+    def _get_barang_thumbnail(self, kategori: str, foto_path: str) -> QPixmap:
+        """Membuat atau mengambil cache thumbnail 44x44 untuk baris tabel barang."""
+        kat_norm = (kategori or "Gorden").strip().capitalize()
+        valid_foto = foto_path if (foto_path and os.path.exists(foto_path)) else ""
+        key = (kat_norm, valid_foto)
+        cached = self._thumb_cache.get(key)
+        if cached is not None:
+            return cached
+
+        if valid_foto:
+            pm = QPixmap(valid_foto)
+            if not pm.isNull():
+                scaled = pm.scaled(
+                    44,
+                    44,
+                    Qt.AspectRatioMode.KeepAspectRatio,
+                    Qt.TransformationMode.SmoothTransformation,
                 )
-                found += 1
-        if found == 0:
-            self.combo_barang_sim.addItem("Belum ada barang", None)
+                self._thumb_cache[key] = scaled
+                return scaled
+
+        # Fallback thumbnail prosedural agar setiap baris tetap punya pratinjau visual
+        color_map = {
+            "Gorden": "#6C8074",
+            "Vitrase": "#E8E5DC",
+            "Batangan": "#5A5F5C",
+            "Aksesoris": "#6E5A4B",
+        }
+        if kat_norm == "Batangan":
+            pil_img = render_curtain_layer(44, 22, "Batangan", "", color_map["Batangan"], 4, 0.0, 1.0, False)
+        elif kat_norm == "Vitrase":
+            pil_img = render_curtain_layer(44, 44, "Vitrase", "", color_map["Vitrase"], 6, 0.0, 0.85, False)
+        elif kat_norm == "Aksesoris":
+            pil_img = render_curtain_layer(44, 30, "Aksesoris", "", color_map["Aksesoris"], 6, 0.0, 1.0, False)
+        else:
+            pil_img = render_curtain_layer(44, 44, "Gorden", "", color_map["Gorden"], 6, 0.25, 1.0, False)
+
+        scaled = _pil_to_qpixmap(pil_img)
+        self._thumb_cache[key] = scaled
+        return scaled
+
+    def _isi_tabel_barang(self) -> None:
+        self.tabel_barang_sim.setRowCount(0)
+        kat_filter = (self.combo_kat_sim.currentText() or "Semua").strip().lower()
+        search = (self.input_cari_sim.text() or "").strip().lower()
+
+        row_idx = 0
+        for bid, nama, kat, harga, foto_path in self._barang_cache:
+            kat_str = str(kat or "").strip()
+            nama_str = str(nama or "").strip()
+            if kat_filter != "semua" and kat_str.lower() != kat_filter:
+                continue
+            if search and search not in nama_str.lower():
+                continue
+
+            self.tabel_barang_sim.insertRow(row_idx)
+            item_img = QTableWidgetItem()
+            item_img.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+            self.tabel_barang_sim.setItem(row_idx, 0, item_img)
+
+            lbl_thumb = QLabel()
+            lbl_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lbl_thumb.setPixmap(self._get_barang_thumbnail(kat_str, foto_path or ""))
+            lbl_thumb.setStyleSheet("background: transparent; padding: 3px;")
+            self.tabel_barang_sim.setCellWidget(row_idx, 0, lbl_thumb)
+
+            try:
+                harga_fmt = f"Rp {int(harga):,}".replace(",", ".")
+            except (ValueError, TypeError):
+                harga_fmt = f"Rp {harga}"
+
+            item_nama = QTableWidgetItem(nama_str)
+            item_nama.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
+            item_nama.setData(
+                Qt.ItemDataRole.UserRole,
+                {
+                    "id": bid,
+                    "nama": nama_str,
+                    "kategori": kat_str,
+                    "harga": harga,
+                    "foto_path": foto_path or "",
+                },
+            )
+            item_nama.setToolTip(f"{nama_str}\nKategori: {kat_str} · Harga: {harga_fmt}")
+            self.tabel_barang_sim.setItem(row_idx, 1, item_nama)
+            row_idx += 1
+
+        if row_idx > 0:
+            self.tabel_barang_sim.selectRow(0)
+
+    def pasang_barang_dari_baris(self, row: int) -> None:
+        if row < 0 or row >= self.tabel_barang_sim.rowCount():
+            return
+        self.tabel_barang_sim.selectRow(row)
+        self.pasang_barang_ke_foto()
 
     def buka_foto_ruangan(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
@@ -461,9 +574,17 @@ class SimulasiFotoWidget(QWidget):
         if self.canvas.room_image is None:
             QMessageBox.information(self, "Belum Ada Foto", "Buka foto ruangan klien terlebih dahulu.")
             return
-        item_data = self.combo_barang_sim.currentData()
+        row = self.tabel_barang_sim.currentRow()
+        if row < 0 and self.tabel_barang_sim.rowCount() > 0:
+            row = 0
+            self.tabel_barang_sim.selectRow(0)
+        if row < 0:
+            QMessageBox.information(self, "Pilih Barang", "Belum ada barang pada daftar ini.")
+            return
+        item_nama = self.tabel_barang_sim.item(row, 1)
+        item_data = item_nama.data(Qt.ItemDataRole.UserRole) if item_nama else None
         if not item_data:
-            QMessageBox.information(self, "Pilih Barang", "Belum ada barang pada kategori ini.")
+            QMessageBox.information(self, "Pilih Barang", "Pilih barang yang valid dari tabel.")
             return
 
         kat = str(item_data["kategori"]).strip().capitalize()
