@@ -1,166 +1,139 @@
-from PyQt6.QtWidgets import (
-    QWidget, QVBoxLayout, QLineEdit, QPushButton, QLabel, QFrame,
-    QGraphicsDropShadowEffect
-)
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+from controllers.auth_controller import AuthController
+from database.db import ambil_toko_settings
+from utils.theme import theme_manager
 
 
 class LoginWindow(QWidget):
+    """Halaman login bersih dengan dukungan Mode Terang dan Gelap."""
+
     def __init__(self, switch_to_main):
         super().__init__()
         self.switch_to_main = switch_to_main
-        self.setWindowTitle("Login - Kasir Gorden")
-        # Window sedikit diperbesar dari versi lama (350x420) agar ada ruang
-        # napas di sekeliling kartu login -> efek "melayang" (floating card).
-        self.setFixedSize(420, 560)
-
-        # Pastikan background-color pada QWidget polos ini benar-benar dicat
-        # oleh Qt (bukan cuma diwariskan lewat palette bawaan).
+        self.setObjectName("loginRoot")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setStyleSheet("background-color: #0f172a;")  # senada dengan sidebar utama
+        self.setWindowTitle("Masuk — Kasir Gorden")
+        self.setFixedSize(440, 520)
 
-        # ------------------------------------------------------------
-        # Layout terluar: taruh login_box di tengah, dikelilingi stretch
-        # kiri-kanan-atas-bawah supaya kartu benar2 terlihat mengambang
-        # di atas latar gelap, bukan menempel penuh ke tepi window.
-        # ------------------------------------------------------------
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(24, 18, 24, 24)
+        root_layout.setSpacing(0)
 
+        # Baris atas: toggle tema minimalis
+        top_bar = QHBoxLayout()
+        top_bar.addStretch()
+        self.btn_toggle_theme = QPushButton()
+        self.btn_toggle_theme.setProperty("variant", "ghost")
+        self.btn_toggle_theme.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_toggle_theme.clicked.connect(theme_manager.toggle)
+        top_bar.addWidget(self.btn_toggle_theme)
+        root_layout.addLayout(top_bar)
+
+        root_layout.addStretch()
+
+        # Kartu login
         self.login_box = QFrame()
-        self.login_box.setObjectName("loginBox")
-        self.login_box.setFixedWidth(340)
-
-        # Bayangan lembut warna indigo di belakang kartu -> kesan "melayang"
-        shadow = QGraphicsDropShadowEffect(self)
-        shadow.setBlurRadius(55)
-        shadow.setXOffset(0)
-        shadow.setYOffset(16)
-        shadow.setColor(QColor(79, 70, 229, 130))  # indigo, semi-transparan
-        self.login_box.setGraphicsEffect(shadow)
+        self.login_box.setProperty("card", "true")
+        self.login_box.setFixedWidth(360)
 
         box_layout = QVBoxLayout(self.login_box)
-        box_layout.setContentsMargins(34, 38, 34, 32)
-        box_layout.setSpacing(16)
+        box_layout.setContentsMargins(32, 34, 32, 32)
+        box_layout.setSpacing(0)
 
-        # --- Badge ikon bulat bergradasi indigo -> cyan, identitas brand ---
-        icon_badge = QLabel("🧵")
-        icon_badge.setFixedSize(60, 60)
-        icon_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        icon_badge.setStyleSheet("""
-            QLabel {
-                background-color: qlineargradient(
-                    x1:0, y1:0, x2:1, y2:1,
-                    stop:0 #4f46e5, stop:1 #38bdf8
-                );
-                border-radius: 30px;
-                font-size: 26px;
-            }
-        """)
+        store_name = ""
+        try:
+            store_name = ambil_toko_settings().get("nama_toko", "").strip()
+        except Exception:
+            pass
 
-        title = QLabel("KASIR GORDEN")
-        title.setStyleSheet("""
-            color: #f8fafc;
-            font-size: 22px;
-            font-weight: 800;
-            letter-spacing: 1.5px;
-            background: transparent;
-        """)
-        title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        title = QLabel(store_name or "Kasir Gorden")
+        title.setProperty("role", "pageTitle")
+        box_layout.addWidget(title)
 
-        subtitle = QLabel("Silakan masuk untuk mengelola transaksi")
-        subtitle.setStyleSheet("""
-            color: #64748b;
-            font-size: 12px;
-            font-weight: 500;
-            background: transparent;
-        """)
-        subtitle.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        box_layout.addSpacing(4)
+        subtitle = QLabel("Masuk ke akun kasir untuk melanjutkan.")
+        subtitle.setProperty("role", "pageSubtitle")
+        subtitle.setWordWrap(True)
+        box_layout.addWidget(subtitle)
+
+        box_layout.addSpacing(22)
+        divider = QFrame()
+        divider.setObjectName("hairline")
+        box_layout.addWidget(divider)
+        box_layout.addSpacing(20)
+
+        lbl_user = QLabel("Username")
+        lbl_user.setProperty("role", "fieldLabel")
+        box_layout.addWidget(lbl_user)
+        box_layout.addSpacing(6)
 
         self.user = QLineEdit()
-        self.user.setPlaceholderText("Username")
-        self.pw = QLineEdit()
-        self.pw.setPlaceholderText("Password")
-        self.pw.setEchoMode(QLineEdit.EchoMode.Password)
-
-        # Warna placeholder abu-abu redup diatur lewat QPalette, karena
-        # properti QSS "::placeholder" tidak didukung resmi oleh QLineEdit
-        # di PyQt6 -- ini cara yang benar-benar akan tampil di layar.
-        for field in (self.user, self.pw):
-            pal = field.palette()
-            pal.setColor(QPalette.ColorRole.PlaceholderText, QColor("#64748b"))
-            field.setPalette(pal)
-
-        self.btn = QPushButton("LOGIN")
-        self.btn.setObjectName("btnLogin")
-        self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn.clicked.connect(self.process_login)
-        # Kenyamanan tambahan: tekan Enter di kolom password langsung login.
-        # Ini hanya menambah pemicu baru, TIDAK mengubah isi/logika process_login.
-        self.pw.returnPressed.connect(self.process_login)
-
-        # Satu blok QSS di-scope lewat objectName #loginBox, jadi otomatis
-        # berlaku untuk QLineEdit & QPushButton di dalamnya juga (DRY).
-        self.login_box.setStyleSheet("""
-            QFrame#loginBox {
-                background-color: #1e293b;
-                border-radius: 22px;
-                border: 1px solid #334155;
-            }
-            QFrame#loginBox QLineEdit {
-                background-color: #0f172a;
-                color: #f1f5f9;
-                border: 1.5px solid #334155;
-                border-radius: 10px;
-                padding: 13px 14px;
-                font-size: 13px;
-                selection-background-color: #4f46e5;
-            }
-            QFrame#loginBox QLineEdit:focus {
-                border: 1.5px solid #4f46e5;
-                background-color: #17233f;
-            }
-            QPushButton#btnLogin {
-                color: #ffffff;
-                font-weight: 700;
-                font-size: 14px;
-                padding: 13px;
-                border-radius: 10px;
-                border: none;
-                background-color: qlineargradient(
-                    x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #4f46e5, stop:1 #6366f1
-                );
-            }
-            QPushButton#btnLogin:hover {
-                background-color: qlineargradient(
-                    x1:0, y1:0, x2:1, y2:0,
-                    stop:0 #6366f1, stop:1 #818cf8
-                );
-            }
-            QPushButton#btnLogin:pressed {
-                background-color: #4338ca;
-            }
-        """)
-
-        box_layout.addWidget(icon_badge, alignment=Qt.AlignmentFlag.AlignCenter)
-        box_layout.addWidget(title)
-        box_layout.addWidget(subtitle)
-        box_layout.addSpacing(10)
+        self.user.setPlaceholderText("Masukkan username")
+        self.user.setMinimumHeight(38)
+        self.user.returnPressed.connect(lambda: self.pw.setFocus())
         box_layout.addWidget(self.user)
-        box_layout.addWidget(self.pw)
+
+        box_layout.addSpacing(14)
+
+        lbl_pw = QLabel("Password")
+        lbl_pw.setProperty("role", "fieldLabel")
+        box_layout.addWidget(lbl_pw)
         box_layout.addSpacing(6)
+
+        self.pw = QLineEdit()
+        self.pw.setPlaceholderText("Masukkan password")
+        self.pw.setEchoMode(QLineEdit.EchoMode.Password)
+        self.pw.setMinimumHeight(38)
+        self.pw.returnPressed.connect(self.process_login)
+        box_layout.addWidget(self.pw)
+
+        box_layout.addSpacing(22)
+
+        self.btn = QPushButton("Masuk")
+        self.btn.setProperty("variant", "primary")
+        self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn.setMinimumHeight(40)
+        self.btn.clicked.connect(self.process_login)
         box_layout.addWidget(self.btn)
 
-        layout.addStretch()
-        layout.addWidget(self.login_box, alignment=Qt.AlignmentFlag.AlignCenter)
-        layout.addStretch()
+        root_layout.addWidget(self.login_box, alignment=Qt.AlignmentFlag.AlignCenter)
+        root_layout.addStretch()
+
+        footer = QLabel("Kasir Gorden · Aplikasi Desktop")
+        footer.setProperty("role", "muted")
+        footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        root_layout.addWidget(footer)
+
+        theme_manager.theme_changed.connect(self._on_theme_changed)
+        self._on_theme_changed(theme_manager.mode)
+
+    def _on_theme_changed(self, mode: str) -> None:
+        self.btn_toggle_theme.setText("Mode Terang" if mode == "dark" else "Mode Gelap")
+        placeholder_color = QColor(theme_manager.tokens()["text_muted"])
+        for field in (self.user, self.pw):
+            pal = field.palette()
+            pal.setColor(QPalette.ColorRole.PlaceholderText, placeholder_color)
+            field.setPalette(pal)
+
+    def closeEvent(self, event):
+        try:
+            theme_manager.theme_changed.disconnect(self._on_theme_changed)
+        except TypeError:
+            pass
+        super().closeEvent(event)
 
     def process_login(self):
-        from PyQt6.QtWidgets import QMessageBox
-        from controllers.auth_controller import AuthController
-
         username_input = self.user.text().strip()
         password_input = self.pw.text().strip()
 

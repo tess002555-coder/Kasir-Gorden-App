@@ -1,9 +1,21 @@
 from datetime import datetime
-from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
-                             QPushButton, QLabel, QGroupBox, QScrollArea, QComboBox, QMessageBox)
-from PyQt6.QtCore import Qt, pyqtSignal, QRegularExpression
+from PyQt6.QtCore import Qt, QRegularExpression, pyqtSignal
 from PyQt6.QtGui import QRegularExpressionValidator
+from PyQt6.QtWidgets import (
+    QComboBox,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 from database.db import get_connection
+from utils.theme import repolish
 
 
 def _to_float(val) -> float:
@@ -18,247 +30,317 @@ def _to_float(val) -> float:
     except ValueError:
         return 0.0
 
-class ClickableLabel(QLabel):
-    clicked = pyqtSignal(int)
-    def __init__(self, index, text, parent=None):
-        super().__init__(text, parent)
-        self.index = index
-    def mousePressEvent(self, event):
-        self.clicked.emit(self.index)
-        
+
+def _field_group(label_text: str, widget: QWidget) -> QVBoxLayout:
+    col = QVBoxLayout()
+    col.setSpacing(5)
+    lbl = QLabel(label_text)
+    lbl.setProperty("role", "fieldLabel")
+    col.addWidget(lbl)
+    col.addWidget(widget)
+    return col
+
+
 class DashboardInput(QWidget):
+    """Halaman input pesanan baru multi-ruangan dengan footer total tetap."""
+
     transaksi_disimpan = pyqtSignal()
+
     def __init__(self):
         super().__init__()
         self.list_ruangan_input = []
         self.index_ruangan_aktif = 0
-        
+
         self.master_barang = {}
         self.harga_barang_map = {}
         self.ambil_master_barang_db()
-        
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(25, 25, 25, 25)
-        main_layout.setSpacing(15)
-        
-        # --- Header ---
-        title = QLabel("INPUT TRANSAKSI PESANAN BARU")
-        title.setStyleSheet("font-size: 22px; font-weight: bold; color: #a78bfa; letter-spacing: 1px;")
-        main_layout.addWidget(title)
-        
-        # --- 1. Data Pelanggan ---
-        grup_pelanggan = QGroupBox("DATA PELANGGAN")
-        grup_pelanggan.setStyleSheet("""
-            QGroupBox { font-weight: bold; color: #a78bfa; border: 1px solid #374151; border-radius: 8px; margin-top: 15px; padding-top: 15px; }
-            QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0 10px; }
-            QLabel { color: #e5e7eb; font-size: 13px; font-weight: bold; }
-            QLineEdit { background-color: #1f2937; color: white; border: 1px solid #374151; padding: 8px; border-radius: 6px; }
-            QLineEdit:focus { border-color: none; }
-        """)
-        
-        layout_pelanggan = QHBoxLayout(grup_pelanggan)
-        col_nama = QVBoxLayout()
-        col_nama.addWidget(QLabel("Nama Pembeli:"))
+
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        # --- Area Konten Scrollable ---
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+
+        content_widget = QWidget()
+        main_layout = QVBoxLayout(content_widget)
+        main_layout.setContentsMargins(28, 20, 28, 18)
+        main_layout.setSpacing(12)
+
+        # Header halaman
+        header_box = QVBoxLayout()
+        header_box.setSpacing(3)
+        title = QLabel("Pesanan Baru")
+        title.setProperty("role", "pageTitle")
+        subtitle = QLabel("Masukkan data pelanggan dan spesifikasi jendela tiap ruangan.")
+        subtitle.setProperty("role", "pageSubtitle")
+        header_box.addWidget(title)
+        header_box.addWidget(subtitle)
+        main_layout.addLayout(header_box)
+
+        # --- 1. Kartu Data Pelanggan ---
+        card_pelanggan = QFrame()
+        card_pelanggan.setProperty("card", "true")
+        lay_pel_outer = QVBoxLayout(card_pelanggan)
+        lay_pel_outer.setContentsMargins(16, 12, 16, 14)
+        lay_pel_outer.setSpacing(10)
+
+        lbl_pel_title = QLabel("Data Pelanggan")
+        lbl_pel_title.setProperty("role", "sectionTitle")
+        lay_pel_outer.addWidget(lbl_pel_title)
+
+        line_pel = QFrame()
+        line_pel.setObjectName("hairline")
+        lay_pel_outer.addWidget(line_pel)
+
+        row_pel = QHBoxLayout()
+        row_pel.setSpacing(14)
+
         self.input_nama = QLineEdit()
-        self.input_nama.setPlaceholderText("Masukkan nama lengkap...")
-        col_nama.addWidget(self.input_nama)
-        
-        col_hp = QVBoxLayout()
-        col_hp.addWidget(QLabel("No. HP / WA:"))
+        self.input_nama.setPlaceholderText("Nama lengkap pembeli")
+        self.input_nama.setMinimumHeight(36)
+
         self.input_hp = QLineEdit()
-        self.input_hp.setPlaceholderText("Contoh: 08123456xxx")
-        col_hp.addWidget(self.input_hp)
-        
-        col_alamat = QVBoxLayout()
-        col_alamat.addWidget(QLabel("Alamat Pengiriman:"))
+        self.input_hp.setPlaceholderText("08xxxxxxxxxx")
+        self.input_hp.setMinimumHeight(36)
+
         self.input_alamat = QLineEdit()
-        self.input_alamat.setPlaceholderText("Alamat lengkap lokasi pemasangan...")
-        col_alamat.addWidget(self.input_alamat)
-        
-        layout_pelanggan.addLayout(col_nama, 2)
-        layout_pelanggan.addLayout(col_hp, 2)
-        layout_pelanggan.addLayout(col_alamat, 3)
-        main_layout.addWidget(grup_pelanggan)
-        
-        # --- 2. Multi-Ruangan ---
+        self.input_alamat.setPlaceholderText("Alamat lokasi pemasangan")
+        self.input_alamat.setMinimumHeight(36)
+
+        row_pel.addLayout(_field_group("Nama Pembeli", self.input_nama), 2)
+        row_pel.addLayout(_field_group("No. HP / WA", self.input_hp), 2)
+        row_pel.addLayout(_field_group("Alamat Pengiriman", self.input_alamat), 3)
+        lay_pel_outer.addLayout(row_pel)
+
+        main_layout.addWidget(card_pelanggan)
+
+        # --- 2. Area Multi-Ruangan ---
         layout_konten_order = QHBoxLayout()
-        layout_konten_order.setSpacing(20)
-        
-        self.layout_nav_kiri = QVBoxLayout()
-        self.btn_tambah_ruang = QPushButton("➕ Tambah Ruangan")
-        self.btn_tambah_ruang.setStyleSheet("""
-            QPushButton { background-color: #1e293b; color: #a78bfa; border: 1px solid #4f46e5; padding: 10px; font-weight: bold; border-radius: 6px; }
-            QPushButton:hover { background-color: #4f46e5; color: white; }
-        """)
+        layout_konten_order.setSpacing(16)
+
+        # Panel Kiri: Daftar Ruangan
+        card_rooms = QFrame()
+        card_rooms.setProperty("card", "true")
+        card_rooms.setFixedWidth(212)
+        lay_rooms = QVBoxLayout(card_rooms)
+        lay_rooms.setContentsMargins(14, 14, 14, 14)
+        lay_rooms.setSpacing(10)
+
+        row_rooms_hdr = QHBoxLayout()
+        lbl_rooms_title = QLabel("Ruangan")
+        lbl_rooms_title.setProperty("role", "sectionTitle")
+        self.btn_tambah_ruang = QPushButton("+ Tambah")
+        self.btn_tambah_ruang.setProperty("variant", "secondary")
+        self.btn_tambah_ruang.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_tambah_ruang.clicked.connect(self.tambah_ruangan_baru)
-        self.layout_nav_kiri.addWidget(self.btn_tambah_ruang)
-        
+        row_rooms_hdr.addWidget(lbl_rooms_title)
+        row_rooms_hdr.addStretch()
+        row_rooms_hdr.addWidget(self.btn_tambah_ruang)
+        lay_rooms.addLayout(row_rooms_hdr)
+
+        line_rooms = QFrame()
+        line_rooms.setObjectName("hairline")
+        lay_rooms.addWidget(line_rooms)
+
         self.scroll_nav = QScrollArea()
         self.scroll_nav.setWidgetResizable(True)
-        self.scroll_nav.setFixedWidth(180)
-        self.scroll_nav.setStyleSheet("QScrollArea { border: none; background: transparent; }")
-        
         self.widget_list_ruang = QWidget()
-        self.widget_list_ruang.setStyleSheet("background-color: #111827;")
         self.layout_list_tombol_ruang = QVBoxLayout(self.widget_list_ruang)
+        self.layout_list_tombol_ruang.setContentsMargins(0, 0, 0, 0)
+        self.layout_list_tombol_ruang.setSpacing(4)
         self.layout_list_tombol_ruang.setAlignment(Qt.AlignmentFlag.AlignTop)
         self.scroll_nav.setWidget(self.widget_list_ruang)
-        self.layout_nav_kiri.addWidget(self.scroll_nav)
-        layout_konten_order.addLayout(self.layout_nav_kiri)
-        
-        self.grup_detail_ruang = QGroupBox("SPESIFIKASI RUANGAN")
-        self.grup_detail_ruang.setStyleSheet("""
-            QGroupBox { font-weight: bold; color: #f59e0b; border: 1px solid #374151; border-radius: 8px; padding-top: 15px; }
-            QGroupBox::title { subcontrol-origin: margin; subcontrol-position: top left; padding: 0 10px; }
-            QLabel { color: #e5e7eb; font-size: 13px; }
-            QLineEdit, QComboBox { background-color: #1f2937; color: white; border: 1px solid #374151; padding: 6px; border-radius: 6px; }
-            QComboBox QAbstractItemView { background-color: #1f2937; color: white; selection-background-color: #4f46e5; }
-        """)
+        lay_rooms.addWidget(self.scroll_nav, 1)
+
+        layout_konten_order.addWidget(card_rooms)
+
+        # Panel Kanan: Spesifikasi Ruangan Aktif
+        self.grup_detail_ruang = QFrame()
+        self.grup_detail_ruang.setProperty("card", "true")
         self.layout_detail_ruang = QVBoxLayout(self.grup_detail_ruang)
-        
-        layout_nama_r = QHBoxLayout()
-        layout_nama_r.addWidget(QLabel("Nama Ruangan / Jendela:"))
+        self.layout_detail_ruang.setContentsMargins(16, 12, 16, 14)
+        self.layout_detail_ruang.setSpacing(10)
+
+        row_room_top = QHBoxLayout()
+        row_room_top.setSpacing(12)
+
         self.input_nama_ruang_detail = QLineEdit()
+        self.input_nama_ruang_detail.setPlaceholderText("Contoh: Kamar Utama, Ruang Tamu")
+        self.input_nama_ruang_detail.setMinimumHeight(36)
         self.input_nama_ruang_detail.textChanged.connect(self.sinkronisasi_nama_ruangan)
-        layout_nama_r.addWidget(self.input_nama_ruang_detail, 2)
-        
-        self.btn_hapus_ruang = QPushButton("🗑️ Hapus Ruangan")
-        self.btn_hapus_ruang.setStyleSheet("background-color: #ef4444; color: white; padding: 6px 12px; font-weight: bold; border-radius: 6px; border: none;")
+
+        self.btn_hapus_ruang = QPushButton("Hapus Ruangan")
+        self.btn_hapus_ruang.setProperty("variant", "dangerSoft")
+        self.btn_hapus_ruang.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_hapus_ruang.setMinimumHeight(36)
         self.btn_hapus_ruang.clicked.connect(self.hapus_ruangan_aktif)
-        layout_nama_r.addWidget(self.btn_hapus_ruang)
-        self.layout_detail_ruang.addLayout(layout_nama_r)
-        
-        layout_spek_kain = QHBoxLayout()
-        
-        # BOX GORDEN
-        box_gorden = QGroupBox("GORDEN")
-        box_gorden.setStyleSheet("QGroupBox { color: #38bdf8; border: 1px solid #1e293b; }")
+
+        row_room_top.addLayout(_field_group("Nama Ruangan / Jendela", self.input_nama_ruang_detail), 1)
+        col_btn_del = QVBoxLayout()
+        col_btn_del.addStretch()
+        col_btn_del.addWidget(self.btn_hapus_ruang)
+        row_room_top.addLayout(col_btn_del)
+        self.layout_detail_ruang.addLayout(row_room_top)
+
+        line_detail = QFrame()
+        line_detail.setObjectName("hairline")
+        self.layout_detail_ruang.addWidget(line_detail)
+
+        num_validator = QRegularExpressionValidator(QRegularExpression(r"^[0-9]*[.,]?[0-9]{0,2}$"))
+
+        # Dua sub-kartu berdampingan: Gorden & Vitrase
+        row_kain = QHBoxLayout()
+        row_kain.setSpacing(14)
+
+        # Sub-kartu Gorden
+        box_gorden = QFrame()
+        box_gorden.setProperty("subcard", "true")
         lay_g = QVBoxLayout(box_gorden)
-        lay_g_dimensi = QHBoxLayout()
-        lay_g_dimensi.addWidget(QLabel("L (m):"))
+        lay_g.setContentsMargins(14, 14, 14, 14)
+        lay_g.setSpacing(10)
+
+        lbl_g_title = QLabel("Gorden")
+        lbl_g_title.setProperty("role", "sectionTitle")
+        lay_g.addWidget(lbl_g_title)
+
+        lay_g_dim = QHBoxLayout()
+        lay_g_dim.setSpacing(10)
         self.inp_g_l = QLineEdit()
-        self.inp_g_l.setValidator(QRegularExpressionValidator(QRegularExpression(r"^[0-9]*[.,]?[0-9]{0,2}$")))
-        lay_g_dimensi.addWidget(self.inp_g_l)
-        lay_g_dimensi.addWidget(QLabel("T (m):"))
+        self.inp_g_l.setPlaceholderText("0,0")
+        self.inp_g_l.setValidator(num_validator)
         self.inp_g_t = QLineEdit()
-        self.inp_g_t.setValidator(QRegularExpressionValidator(QRegularExpression(r"^[0-9]*[.,]?[0-9]{0,2}$")))
-        lay_g_dimensi.addWidget(self.inp_g_t)
-        lay_g.addLayout(lay_g_dimensi)
-        
-        lay_g.addWidget(QLabel("Pilih Kain Gorden:"))
+        self.inp_g_t.setPlaceholderText("0,0")
+        self.inp_g_t.setValidator(num_validator)
+        lay_g_dim.addLayout(_field_group("Lebar (m)", self.inp_g_l))
+        lay_g_dim.addLayout(_field_group("Tinggi (m)", self.inp_g_t))
+        lay_g.addLayout(lay_g_dim)
+
         self.cmb_g_tipe = QComboBox()
         self.buat_combo_bisa_dicari(self.cmb_g_tipe)
-        lay_g.addWidget(self.cmb_g_tipe)
-        
-        # PINDAH KE SINI: Batangan Rel Gorden
-        lay_g.addWidget(QLabel("📏 Batangan / Rel Gorden:"))
+        lay_g.addLayout(_field_group("Kain Gorden", self.cmb_g_tipe))
+
         self.cmb_a_batang = QComboBox()
         self.buat_combo_bisa_dicari(self.cmb_a_batang)
-        lay_g.addWidget(self.cmb_a_batang)
-        
-        layout_spek_kain.addWidget(box_gorden)
-        
-        # BOX VITRASE
-        box_vitrase = QGroupBox("VITRASE")
-        box_vitrase.setStyleSheet("QGroupBox { color: #ec4899; border: 1px solid #1e293b; }")
+        lay_g.addLayout(_field_group("Batangan / Rel Gorden", self.cmb_a_batang))
+        row_kain.addWidget(box_gorden, 1)
+
+        # Sub-kartu Vitrase
+        box_vitrase = QFrame()
+        box_vitrase.setProperty("subcard", "true")
         lay_v = QVBoxLayout(box_vitrase)
-        lay_v_dimensi = QHBoxLayout()
-        lay_v_dimensi.addWidget(QLabel("L (m):"))
+        lay_v.setContentsMargins(14, 14, 14, 14)
+        lay_v.setSpacing(10)
+
+        lbl_v_title = QLabel("Vitrase")
+        lbl_v_title.setProperty("role", "sectionTitle")
+        lay_v.addWidget(lbl_v_title)
+
+        lay_v_dim = QHBoxLayout()
+        lay_v_dim.setSpacing(10)
         self.inp_v_l = QLineEdit()
-        self.inp_v_l.setValidator(QRegularExpressionValidator(QRegularExpression(r"^[0-9]*[.,]?[0-9]{0,2}$")))
-        lay_v_dimensi.addWidget(self.inp_v_l)
-        lay_v_dimensi.addWidget(QLabel("T (m):"))
+        self.inp_v_l.setPlaceholderText("0,0")
+        self.inp_v_l.setValidator(num_validator)
         self.inp_v_t = QLineEdit()
-        self.inp_v_t.setValidator(QRegularExpressionValidator(QRegularExpression(r"^[0-9]*[.,]?[0-9]{0,2}$")))
-        lay_v_dimensi.addWidget(self.inp_v_t)
-        lay_v.addLayout(lay_v_dimensi)
-        
-        lay_v.addWidget(QLabel("Pilih Kain Vitrase:"))
+        self.inp_v_t.setPlaceholderText("0,0")
+        self.inp_v_t.setValidator(num_validator)
+        lay_v_dim.addLayout(_field_group("Lebar (m)", self.inp_v_l))
+        lay_v_dim.addLayout(_field_group("Tinggi (m)", self.inp_v_t))
+        lay_v.addLayout(lay_v_dim)
+
         self.cmb_v_tipe = QComboBox()
         self.buat_combo_bisa_dicari(self.cmb_v_tipe)
-        lay_v.addWidget(self.cmb_v_tipe)
-        
-        # PINDAH KE SINI: Batangan Rel Vitrase
-        lay_v.addWidget(QLabel("📏 Batangan / Rel Vitrase:"))
+        lay_v.addLayout(_field_group("Kain Vitrase", self.cmb_v_tipe))
+
         self.cmb_a_batang_vitrase = QComboBox()
         self.buat_combo_bisa_dicari(self.cmb_a_batang_vitrase)
-        lay_v.addWidget(self.cmb_a_batang_vitrase)
-        
-        layout_spek_kain.addWidget(box_vitrase)
-        
-        self.layout_detail_ruang.addLayout(layout_spek_kain)
-        
-        # BOX AKSESORIS OTOMATIS
-        box_aksesoris = QGroupBox("AKSESORIS && KELENGKAPAN (VOLUME OTOMATIS)")
-        box_aksesoris.setStyleSheet("QGroupBox { color: #10b981; border: 1px solid #1e293b; }")
+        lay_v.addLayout(_field_group("Batangan / Rel Vitrase", self.cmb_a_batang_vitrase))
+        row_kain.addWidget(box_vitrase, 1)
+
+        self.layout_detail_ruang.addLayout(row_kain)
+
+        # Sub-kartu Aksesoris (grid 2x2)
+        box_aksesoris = QFrame()
+        box_aksesoris.setProperty("subcard", "true")
         lay_a = QVBoxLayout(box_aksesoris)
-        
-        # Baris 1: Renda Gorden & Model Ring
-        lay_a_row1 = QHBoxLayout()
-        col_renda = QVBoxLayout()
-        col_renda.addWidget(QLabel("✨ Renda / Poni Gorden:"))
+        lay_a.setContentsMargins(14, 10, 14, 12)
+        lay_a.setSpacing(8)
+
+        lbl_a_title = QLabel("Aksesoris & Kelengkapan")
+        lbl_a_title.setProperty("role", "sectionTitle")
+        lbl_a_sub = QLabel("Volume dihitung otomatis dari ukuran lebar gorden.")
+        lbl_a_sub.setProperty("role", "muted")
+        row_a_hdr = QHBoxLayout()
+        row_a_hdr.addWidget(lbl_a_title)
+        row_a_hdr.addSpacing(8)
+        row_a_hdr.addWidget(lbl_a_sub)
+        row_a_hdr.addStretch()
+        lay_a.addLayout(row_a_hdr)
+
+        grid_a = QGridLayout()
+        grid_a.setHorizontalSpacing(14)
+        grid_a.setVerticalSpacing(10)
+
         self.cmb_a_renda = QComboBox()
         self.buat_combo_bisa_dicari(self.cmb_a_renda)
-        col_renda.addWidget(self.cmb_a_renda)
-        lay_a_row1.addLayout(col_renda)
-        
-        col_ring = QVBoxLayout()
-        col_ring.addWidget(QLabel("⭕ Pilihan Model Ring (8 pcs/m):"))
         self.cmb_a_ring = QComboBox()
         self.buat_combo_bisa_dicari(self.cmb_a_ring)
-        col_ring.addWidget(self.cmb_a_ring)
-        lay_a_row1.addLayout(col_ring)
-        lay_a.addLayout(lay_a_row1)
-        
-        # Baris 2: Tali Gorden & Hook Kaitan
-        lay_a_row2 = QHBoxLayout()
-        col_tali = QVBoxLayout()
-        col_tali.addWidget(QLabel("🎗️ Pilihan Tali Gorden:"))
         self.cmb_a_tali = QComboBox()
         self.buat_combo_bisa_dicari(self.cmb_a_tali)
-        col_tali.addWidget(self.cmb_a_tali)
-        lay_a_row2.addLayout(col_tali)
-        
-        col_hook = QVBoxLayout()
-        col_hook.addWidget(QLabel("🪝 Pilihan Hook / Kaitan:"))
         self.cmb_a_hook = QComboBox()
         self.buat_combo_bisa_dicari(self.cmb_a_hook)
-        col_hook.addWidget(self.cmb_a_hook)
-        lay_a_row2.addLayout(col_hook)
-        lay_a.addLayout(lay_a_row2)
-        
+
+        grid_a.addLayout(_field_group("Renda / Poni", self.cmb_a_renda), 0, 0)
+        grid_a.addLayout(_field_group("Ring (8 pcs/m)", self.cmb_a_ring), 0, 1)
+        grid_a.addLayout(_field_group("Tali Gorden", self.cmb_a_tali), 1, 0)
+        grid_a.addLayout(_field_group("Hook / Kaitan", self.cmb_a_hook), 1, 1)
+        grid_a.setColumnStretch(0, 1)
+        grid_a.setColumnStretch(1, 1)
+        lay_a.addLayout(grid_a)
+
         self.layout_detail_ruang.addWidget(box_aksesoris)
-        layout_konten_order.addWidget(self.grup_detail_ruang, 3)
+        layout_konten_order.addWidget(self.grup_detail_ruang, 1)
         main_layout.addLayout(layout_konten_order)
-        
-        # Total Live Info
-        layout_total_info = QHBoxLayout()
-        layout_total_info.addStretch()
-        lbl_info_teks = QLabel("TOTAL HARGA KESELURUHAN :")
-        lbl_info_teks.setStyleSheet("font-size: 15px; font-weight: bold; color: white;")
+        main_layout.addStretch()
+
+        scroll.setWidget(content_widget)
+        root_layout.addWidget(scroll, 1)
+
+        # --- Footer Bar Tetap ---
+        footer = QFrame()
+        footer.setObjectName("orderFooter")
+        footer_layout = QHBoxLayout(footer)
+        footer_layout.setContentsMargins(28, 14, 28, 14)
+        footer_layout.setSpacing(16)
+
+        total_col = QVBoxLayout()
+        total_col.setSpacing(1)
+        lbl_info_teks = QLabel("Total Estimasi")
+        lbl_info_teks.setProperty("role", "fieldLabel")
         self.lbl_total_keseluruhan_rp = QLabel("Rp 0")
-        self.lbl_total_keseluruhan_rp.setStyleSheet("font-size: 24px; font-weight: bold; color: #22c55e; padding-right: 10px;")
-        layout_total_info.addWidget(lbl_info_teks)
-        layout_total_info.addWidget(self.lbl_total_keseluruhan_rp)
-        main_layout.addLayout(layout_total_info)
-        
-        # Tombol Simpan
-        self.btn_simpan_transaksi = QPushButton("💾 SIMPAN TRANSAKSI KE DATABASE")
-        self.btn_simpan_transaksi.setStyleSheet("background-color: #22c55e; color: white; padding: 12px; font-size: 14px; font-weight: bold; border-radius: 6px; border: none;")
+        self.lbl_total_keseluruhan_rp.setProperty("role", "money")
+        total_col.addWidget(lbl_info_teks)
+        total_col.addWidget(self.lbl_total_keseluruhan_rp)
+
+        self.btn_simpan_transaksi = QPushButton("Simpan Transaksi")
+        self.btn_simpan_transaksi.setProperty("variant", "primary")
+        self.btn_simpan_transaksi.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_simpan_transaksi.setMinimumHeight(42)
+        self.btn_simpan_transaksi.setMinimumWidth(190)
         self.btn_simpan_transaksi.clicked.connect(self.simpan_seluruh_transaksi)
-        main_layout.addWidget(self.btn_simpan_transaksi)
-        
+
+        footer_layout.addLayout(total_col)
+        footer_layout.addStretch()
+        footer_layout.addWidget(self.btn_simpan_transaksi)
+        root_layout.addWidget(footer)
+
         self.hubungkan_sinyal_input_memori()
         self.tambah_ruangan_baru()
 
-    def buat_combo_bisa_dicari(self, combo):
-        # 1. Kunci kolom agar pengguna TIDAK BISA mengedit/mengetik teks manual
+    def buat_combo_bisa_dicari(self, combo: QComboBox):
         combo.setEditable(False)
-        
-        # 2. Buat tulisan samar (Placeholder) bawaan ComboBox non-editable
         combo.setPlaceholderText("-- Pilih Barang --")
-        
-        # 3. Atur indeks awal ke -1 agar saat aplikasi dibuka, tulisan samar langsung muncul
         combo.setCurrentIndex(-1)
 
     def muat_pilihan_barang(self):
@@ -319,48 +401,61 @@ class DashboardInput(QWidget):
             "nama_ruang": f"Ruangan {id_baru + 1}",
             "g_l": "", "g_t": "", "g_tipe": "-- Pilih Barang --",
             "v_l": "", "v_t": "", "v_tipe": "-- Pilih Barang --",
-            "a_batang": "-- Pilih Barang --", "a_batang_v": "-- Pilih Barang --", "a_renda": "-- Pilih Barang --",
-            "a_ring": "-- Pilih Barang --", "a_tali": "-- Pilih Barang --", "a_hook": "-- Pilih Barang --"
+            "a_batang": "-- Pilih Barang --", "a_batang_v": "-- Pilih Barang --",
+            "a_renda": "-- Pilih Barang --", "a_ring": "-- Pilih Barang --",
+            "a_tali": "-- Pilih Barang --", "a_hook": "-- Pilih Barang --",
         })
         self.render_ulang_navigasi_kiri()
         self.pindah_halaman_ruangan(id_baru)
 
     def hapus_ruangan_aktif(self):
-        if len(self.list_ruangan_input) <= 1: return
+        if len(self.list_ruangan_input) <= 1:
+            return
         self.list_ruangan_input.pop(self.index_ruangan_aktif)
         self.index_ruangan_aktif = max(0, self.index_ruangan_aktif - 1)
         self.render_ulang_navigasi_kiri()
         self.pindah_halaman_ruangan(self.index_ruangan_aktif)
 
     def render_ulang_navigasi_kiri(self):
-        for i in reversed(range(self.layout_list_tombol_ruang.count())):
-            item = self.layout_list_tombol_ruang.itemAt(i)
-            if item and item.widget(): item.widget().setParent(None)
+        while self.layout_list_tombol_ruang.count():
+            item = self.layout_list_tombol_ruang.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
         for idx, data in enumerate(self.list_ruangan_input):
-            lbl = ClickableLabel(idx, f"🔸 {data['nama_ruang']}")
-            lbl.setStyleSheet(f"background-color: {'#4f46e5' if idx == self.index_ruangan_aktif else '#1f2937'}; color: white; padding: 10px; border-radius: 5px;")
-            lbl.clicked.connect(self.pindah_halaman_ruangan)
-            self.layout_list_tombol_ruang.addWidget(lbl)
+            btn = QPushButton(data["nama_ruang"])
+            btn.setProperty("roomItem", "true")
+            btn.setProperty("active", "true" if idx == self.index_ruangan_aktif else "false")
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.clicked.connect(lambda _checked, target=idx: self.pindah_halaman_ruangan(target))
+            self.layout_list_tombol_ruang.addWidget(btn)
+            repolish(btn)
 
     def pindah_halaman_ruangan(self, index_tujuan):
-        if index_tujuan >= len(self.list_ruangan_input): return
+        if index_tujuan >= len(self.list_ruangan_input):
+            return
         self.index_ruangan_aktif = index_tujuan
         self.render_ulang_navigasi_kiri()
         data = self.list_ruangan_input[index_tujuan]
-        
+
         self.putus_atau_sambung_sinyal_input(buka=False)
         self.isi_dropdown_barang()
         self.input_nama_ruang_detail.setText(data["nama_ruang"])
-        self.inp_g_l.setText(data["g_l"]); self.inp_g_t.setText(data["g_t"]); self.cmb_g_tipe.setCurrentText(data["g_tipe"])
-        self.inp_v_l.setText(data["v_l"]); self.inp_v_t.setText(data["v_t"]); self.cmb_v_tipe.setCurrentText(data["v_tipe"])
-        
+        self.inp_g_l.setText(data["g_l"])
+        self.inp_g_t.setText(data["g_t"])
+        self.cmb_g_tipe.setCurrentText(data["g_tipe"])
+        self.inp_v_l.setText(data["v_l"])
+        self.inp_v_t.setText(data["v_t"])
+        self.cmb_v_tipe.setCurrentText(data["v_tipe"])
+
         self.cmb_a_batang.setCurrentText(data["a_batang"])
         self.cmb_a_batang_vitrase.setCurrentText(data.get("a_batang_v", "-- Pilih Barang --"))
         self.cmb_a_renda.setCurrentText(data["a_renda"])
         self.cmb_a_ring.setCurrentText(data["a_ring"])
         self.cmb_a_tali.setCurrentText(data.get("a_tali", "-- Pilih Barang --"))
         self.cmb_a_hook.setCurrentText(data.get("a_hook", "-- Pilih Barang --"))
-        
+
         self.putus_atau_sambung_sinyal_input(buka=True)
         self.hitung_total_harga_realtime()
 
@@ -371,10 +466,11 @@ class DashboardInput(QWidget):
         self.list_ruangan_input[self.index_ruangan_aktif]["nama_ruang"] = teks
         layout_item = self.layout_list_tombol_ruang.itemAt(self.index_ruangan_aktif)
         if layout_item and layout_item.widget():
-            layout_item.widget().setText(f"🔸 {teks}")
+            layout_item.widget().setText(teks)
 
     def simpan_form_ke_memori(self):
-        if not self.list_ruangan_input or self.index_ruangan_aktif >= len(self.list_ruangan_input): return
+        if not self.list_ruangan_input or self.index_ruangan_aktif >= len(self.list_ruangan_input):
+            return
         idx = self.index_ruangan_aktif
         self.list_ruangan_input[idx]["g_l"] = self.inp_g_l.text().strip()
         self.list_ruangan_input[idx]["g_t"] = self.inp_g_t.text().strip()
@@ -382,7 +478,7 @@ class DashboardInput(QWidget):
         self.list_ruangan_input[idx]["v_l"] = self.inp_v_l.text().strip()
         self.list_ruangan_input[idx]["v_t"] = self.inp_v_t.text().strip()
         self.list_ruangan_input[idx]["v_tipe"] = self.cmb_v_tipe.currentText()
-        
+
         self.list_ruangan_input[idx]["a_batang"] = self.cmb_a_batang.currentText()
         self.list_ruangan_input[idx]["a_batang_v"] = self.cmb_a_batang_vitrase.currentText()
         self.list_ruangan_input[idx]["a_renda"] = self.cmb_a_renda.currentText()
@@ -398,44 +494,34 @@ class DashboardInput(QWidget):
             tinggi_gorden = _to_float(r.get("g_t"))
             lebar_vitrase = _to_float(r.get("v_l"))
             tinggi_vitrase = _to_float(r.get("v_t"))
-            
-            # 1. Kain Gorden
+
             if r["g_tipe"] and r["g_tipe"] != "-- Pilih Barang --":
                 total_keseluruhan += int(lebar_gorden * tinggi_gorden * self.harga_barang_map.get(r["g_tipe"], 0))
-            
-            # 2. Kain Vitrase
+
             if r["v_tipe"] and r["v_tipe"] != "-- Pilih Barang --" and lebar_vitrase > 0 and tinggi_vitrase > 0:
                 total_keseluruhan += int(lebar_vitrase * tinggi_vitrase * self.harga_barang_map.get(r["v_tipe"], 0))
-                
-            # 3. Batangan Rel Gorden
+
             if r["a_batang"] and r["a_batang"] != "-- Pilih Barang --" and lebar_gorden > 0:
-                panjang_rel_g = lebar_gorden + 0.2  
-                total_keseluruhan += int(panjang_rel_g * self.harga_barang_map.get(r["a_batang"], 0))
-            
-            # 4. Batangan Rel Vitrase
+                total_keseluruhan += int((lebar_gorden + 0.2) * self.harga_barang_map.get(r["a_batang"], 0))
+
             a_batang_v = r.get("a_batang_v", "-- Pilih Barang --")
             if a_batang_v and a_batang_v != "-- Pilih Barang --" and lebar_vitrase > 0:
-                panjang_rel_v = lebar_vitrase + 0.2
-                total_keseluruhan += int(panjang_rel_v * self.harga_barang_map.get(a_batang_v, 0))
-            
-            # 5. Renda Gorden
+                total_keseluruhan += int((lebar_vitrase + 0.2) * self.harga_barang_map.get(a_batang_v, 0))
+
             if r["a_renda"] and r["a_renda"] != "-- Pilih Barang --":
                 total_keseluruhan += int(lebar_gorden * self.harga_barang_map.get(r["a_renda"], 0))
-                
-            # 6. Ring Gorden
+
             if r["a_ring"] and r["a_ring"] != "-- Pilih Barang --":
                 total_keseluruhan += int(lebar_gorden * 8 * self.harga_barang_map.get(r["a_ring"], 0))
-                
-            # 7. Tali Gorden
+
             a_tali = r.get("a_tali", "-- Pilih Barang --")
             if a_tali and a_tali != "-- Pilih Barang --":
                 total_keseluruhan += int(2 * self.harga_barang_map.get(a_tali, 0))
-                
-            # 8. Hook Kaitan
+
             a_hook = r.get("a_hook", "-- Pilih Barang --")
             if a_hook and a_hook != "-- Pilih Barang --":
                 total_keseluruhan += int(2 * self.harga_barang_map.get(a_hook, 0))
-                
+
         self.lbl_total_keseluruhan_rp.setText(f"Rp {total_keseluruhan:,}".replace(",", "."))
         return total_keseluruhan
 
@@ -446,7 +532,7 @@ class DashboardInput(QWidget):
         self.inp_v_l.textChanged.connect(self.simpan_form_ke_memori)
         self.inp_v_t.textChanged.connect(self.simpan_form_ke_memori)
         self.cmb_v_tipe.currentTextChanged.connect(self.simpan_form_ke_memori)
-        
+
         self.cmb_a_batang.currentTextChanged.connect(self.simpan_form_ke_memori)
         self.cmb_a_batang_vitrase.currentTextChanged.connect(self.simpan_form_ke_memori)
         self.cmb_a_renda.currentTextChanged.connect(self.simpan_form_ke_memori)
@@ -455,7 +541,8 @@ class DashboardInput(QWidget):
         self.cmb_a_hook.currentTextChanged.connect(self.simpan_form_ke_memori)
 
     def putus_atau_sambung_sinyal_input(self, buka=True):
-        if buka: self.hubungkan_sinyal_input_memori()
+        if buka:
+            self.hubungkan_sinyal_input_memori()
         else:
             try:
                 self.inp_g_l.textChanged.disconnect(self.simpan_form_ke_memori)
@@ -464,19 +551,20 @@ class DashboardInput(QWidget):
                 self.inp_v_l.textChanged.disconnect(self.simpan_form_ke_memori)
                 self.inp_v_t.textChanged.disconnect(self.simpan_form_ke_memori)
                 self.cmb_v_tipe.currentTextChanged.disconnect(self.simpan_form_ke_memori)
-                
+
                 self.cmb_a_batang.currentTextChanged.disconnect(self.simpan_form_ke_memori)
                 self.cmb_a_batang_vitrase.currentTextChanged.disconnect(self.simpan_form_ke_memori)
                 self.cmb_a_renda.currentTextChanged.disconnect(self.simpan_form_ke_memori)
                 self.cmb_a_ring.currentTextChanged.disconnect(self.simpan_form_ke_memori)
                 self.cmb_a_tali.currentTextChanged.disconnect(self.simpan_form_ke_memori)
                 self.cmb_a_hook.currentTextChanged.disconnect(self.simpan_form_ke_memori)
-            except TypeError: pass
+            except TypeError:
+                pass
 
     def simpan_seluruh_transaksi(self):
         nama_pembeli = self.input_nama.text().strip()
         if not nama_pembeli:
-            QMessageBox.warning(self, "Data Kurang", "Nama pembeli wajib diisi!")
+            QMessageBox.warning(self, "Data Kurang", "Nama pembeli wajib diisi.")
             return
 
         self.ambil_master_barang_db()
@@ -558,8 +646,8 @@ class DashboardInput(QWidget):
 
             QMessageBox.information(
                 self,
-                "Pesanan Berhasil",
-                f"Data pesanan & rincian ruangan untuk {nama_pembeli} sukses disimpan ke database!",
+                "Pesanan Tersimpan",
+                f"Pesanan untuk {nama_pembeli} berhasil disimpan.",
             )
 
             self.input_nama.clear()

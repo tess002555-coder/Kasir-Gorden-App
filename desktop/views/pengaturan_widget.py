@@ -1,11 +1,12 @@
 import os
 import shutil
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -23,9 +24,14 @@ from database.db import (
     init_database,
     simpan_toko_settings,
 )
+from utils.theme import repolish, theme_manager
 
 
 class PengaturanWidget(QWidget):
+    """Halaman pengaturan tampilan, profil toko, login, dan database."""
+
+    pengaturan_disimpan = pyqtSignal()
+
     def __init__(self):
         super().__init__()
         self.logo_path_temp = None
@@ -36,187 +42,211 @@ class PengaturanWidget(QWidget):
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setStyleSheet("QScrollArea { border: none; background-color: #111827; }")
 
-        container = QWidget()
-        container.setStyleSheet("background-color: #111827;")
-        layout = QVBoxLayout(container)
-        layout.setContentsMargins(25, 25, 25, 25)
-        layout.setSpacing(18)
+        scroll_body = QWidget()
+        body_row = QHBoxLayout(scroll_body)
+        body_row.setContentsMargins(28, 24, 28, 28)
 
-        title = QLabel("PENGATURAN SISTEM APLIKASI")
-        title.setStyleSheet("font-size: 20px; font-weight: bold; color: #a78bfa; letter-spacing: 1px;")
-        layout.addWidget(title)
+        content = QWidget()
+        content.setMaximumWidth(860)
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(16)
 
-        style_grup = """
-            QWidget#Grup {
-                background-color: #1f2937;
-                border-radius: 8px;
-                padding: 15px;
-            }
-            QLabel { color: #e5e7eb; font-size: 13px; font-weight: bold; background: transparent; }
-            QCheckBox { color: #e5e7eb; font-size: 13px; font-weight: bold; background: transparent; }
-            QLineEdit, QTextEdit {
-                background-color: #111827;
-                color: white;
-                border: 1px solid #374151;
-                padding: 8px;
-                border-radius: 6px;
-            }
-            QLineEdit:focus, QTextEdit:focus { border-color: #a78bfa; }
-        """
+        # Header
+        hdr = QVBoxLayout()
+        hdr.setSpacing(3)
+        title = QLabel("Pengaturan")
+        title.setProperty("role", "pageTitle")
+        subtitle = QLabel("Atur tampilan aplikasi, identitas toko, keamanan login, dan cadangan data.")
+        subtitle.setProperty("role", "pageSubtitle")
+        hdr.addWidget(title)
+        hdr.addWidget(subtitle)
+        layout.addLayout(hdr)
 
-        # --- KELOMPOK 1: PROFIL & LOGO TOKO ---
-        lbl_sec1 = QLabel("🏢 PROFIL & IDENTITAS TOKO")
-        lbl_sec1.setStyleSheet("color: #a78bfa; font-weight: bold; font-size: 14px;")
-        layout.addWidget(lbl_sec1)
+        def _make_card(heading: str, desc: str = "") -> tuple[QFrame, QVBoxLayout]:
+            card = QFrame()
+            card.setProperty("card", "true")
+            v = QVBoxLayout(card)
+            v.setContentsMargins(20, 18, 20, 18)
+            v.setSpacing(12)
+            lbl_h = QLabel(heading)
+            lbl_h.setProperty("role", "sectionTitle")
+            v.addWidget(lbl_h)
+            if desc:
+                lbl_d = QLabel(desc)
+                lbl_d.setProperty("role", "muted")
+                v.addWidget(lbl_d)
+            sep = QFrame()
+            sep.setObjectName("hairline")
+            v.addWidget(sep)
+            return card, v
 
-        grup_toko = QWidget()
-        grup_toko.setObjectName("Grup")
-        grup_toko.setStyleSheet(style_grup)
-        layout_toko_horizontal = QHBoxLayout(grup_toko)
+        # --- Kartu 1: Tampilan ---
+        card_tema, lay_tema = _make_card("Tampilan", "Pilih tema antarmuka yang nyaman untuk kondisi cahaya ruang kasir.")
+        row_tema = QHBoxLayout()
+        lbl_mode = QLabel("Mode Warna")
+        lbl_mode.setProperty("role", "fieldLabel")
 
-        widget_form = QWidget()
-        widget_form.setStyleSheet("background: transparent;")
-        form_toko = QFormLayout(widget_form)
-        form_toko.setContentsMargins(0, 0, 0, 0)
+        seg_box = QFrame()
+        seg_box.setObjectName("segContainer")
+        seg_layout = QHBoxLayout(seg_box)
+        seg_layout.setContentsMargins(3, 3, 3, 3)
+        seg_layout.setSpacing(2)
+
+        self.btn_mode_light = QPushButton("Mode Terang")
+        self.btn_mode_dark = QPushButton("Mode Gelap")
+        for b, mode_name in ((self.btn_mode_light, "light"), (self.btn_mode_dark, "dark")):
+            b.setProperty("seg", "true")
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            b.setMinimumWidth(118)
+            b.clicked.connect(lambda _checked, m=mode_name: theme_manager.set_theme(m))
+            seg_layout.addWidget(b)
+
+        row_tema.addWidget(lbl_mode)
+        row_tema.addStretch()
+        row_tema.addWidget(seg_box)
+        lay_tema.addLayout(row_tema)
+        layout.addWidget(card_tema)
+
+        # --- Kartu 2: Profil Toko & Nota ---
+        card_toko, lay_toko = _make_card("Profil Toko & Nota", "Informasi ini ditampilkan pada header dan footer nota detail pesanan.")
+        row_toko = QHBoxLayout()
+        row_toko.setSpacing(20)
+
+        form_toko = QFormLayout()
+        form_toko.setHorizontalSpacing(18)
+        form_toko.setVerticalSpacing(12)
+        form_toko.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
 
         self.input_nama_toko = QLineEdit()
         self.input_nama_toko.setPlaceholderText("Contoh: Berkah Gorden")
+        self.input_nama_toko.setMinimumHeight(36)
 
         self.input_alamat = QLineEdit()
-        self.input_alamat.setPlaceholderText("Jl. Raya No. 123...")
+        self.input_alamat.setPlaceholderText("Jl. Raya No. 123, Kota")
+        self.input_alamat.setMinimumHeight(36)
 
         self.input_kontak = QLineEdit()
         self.input_kontak.setPlaceholderText("081234567xxx")
-
-        form_toko.addRow("Nama Toko:", self.input_nama_toko)
-        form_toko.addRow("Alamat Lengkap:", self.input_alamat)
-        form_toko.addRow("No. HP / WhatsApp:", self.input_kontak)
-        layout_toko_horizontal.addWidget(widget_form, stretch=3)
-
-        widget_logo = QWidget()
-        widget_logo.setStyleSheet("background: transparent;")
-        layout_logo = QVBoxLayout(widget_logo)
-        layout_logo.setContentsMargins(10, 0, 0, 0)
-        layout_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-
-        self.lbl_preview_logo = QLabel("Belum Ada Logo")
-        self.lbl_preview_logo.setFixedSize(90, 90)
-        self.lbl_preview_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.lbl_preview_logo.setStyleSheet(
-            "border: 2px dashed #4b5563; border-radius: 8px; color: #9ca3af; "
-            "font-size: 11px; background-color: #111827;"
-        )
-
-        self.btn_pilih_logo = QPushButton("🖼️ Pilih Logo")
-        self.btn_pilih_logo.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_pilih_logo.setStyleSheet(
-            "background-color: #4b5563; color: white; padding: 5px 10px; "
-            "font-size: 11px; font-weight: bold; border-radius: 4px; border: none;"
-        )
-        self.btn_pilih_logo.clicked.connect(self.pilih_gambar_logo)
-
-        layout_logo.addWidget(self.lbl_preview_logo)
-        layout_logo.addWidget(self.btn_pilih_logo)
-        layout_toko_horizontal.addWidget(widget_logo, stretch=1)
-        layout.addWidget(grup_toko)
-
-        # --- KELOMPOK 2: KEBIJAKAN NOTA ---
-        lbl_sec2 = QLabel("📄 LAYOUT & SYARAT NOTA")
-        lbl_sec2.setStyleSheet("color: #a78bfa; font-weight: bold; font-size: 14px;")
-        layout.addWidget(lbl_sec2)
-
-        grup_nota = QWidget()
-        grup_nota.setObjectName("Grup")
-        grup_nota.setStyleSheet(style_grup)
-        form_nota = QFormLayout(grup_nota)
+        self.input_kontak.setMinimumHeight(36)
 
         self.input_footer_nota = QTextEdit()
-        self.input_footer_nota.setPlaceholderText("Tulis catatan kaki di sini...")
-        self.input_footer_nota.setMaximumHeight(80)
-        form_nota.addRow("Catatan Kaki Struk (Footer):", self.input_footer_nota)
-        layout.addWidget(grup_nota)
+        self.input_footer_nota.setPlaceholderText("Contoh: Barang yang sudah dipesan tidak dapat dibatalkan.")
+        self.input_footer_nota.setFixedHeight(78)
 
-        # --- KELOMPOK 3: KEAMANAN & AKSES LOGIN ---
-        lbl_sec_login = QLabel("🔑 KEAMANAN & AKSES LOGIN")
-        lbl_sec_login.setStyleSheet("color: #a78bfa; font-weight: bold; font-size: 14px;")
-        layout.addWidget(lbl_sec_login)
+        for label_text, field in (
+            ("Nama Toko", self.input_nama_toko),
+            ("Alamat", self.input_alamat),
+            ("No. HP / WA", self.input_kontak),
+            ("Catatan Kaki Nota", self.input_footer_nota),
+        ):
+            lbl = QLabel(label_text)
+            lbl.setProperty("role", "fieldLabel")
+            form_toko.addRow(lbl, field)
 
-        grup_login = QWidget()
-        grup_login.setObjectName("Grup")
-        grup_login.setStyleSheet(style_grup)
-        form_login = QFormLayout(grup_login)
+        row_toko.addLayout(form_toko, 1)
 
-        self.chk_enable_login = QCheckBox("Aktifkan Login saat Aplikasi Dibuka")
+        col_logo = QVBoxLayout()
+        col_logo.setSpacing(8)
+        col_logo.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+
+        self.lbl_preview_logo = QLabel("Tanpa Logo")
+        self.lbl_preview_logo.setObjectName("logoPreview")
+        self.lbl_preview_logo.setFixedSize(92, 92)
+        self.lbl_preview_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.btn_pilih_logo = QPushButton("Pilih Logo")
+        self.btn_pilih_logo.setProperty("variant", "secondary")
+        self.btn_pilih_logo.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_pilih_logo.clicked.connect(self.pilih_gambar_logo)
+
+        col_logo.addWidget(self.lbl_preview_logo)
+        col_logo.addWidget(self.btn_pilih_logo)
+        row_toko.addLayout(col_logo)
+
+        lay_toko.addLayout(row_toko)
+        layout.addWidget(card_toko)
+
+        # --- Kartu 3: Keamanan Login ---
+        card_login, lay_login = _make_card("Keamanan Login", "Password disimpan terenkripsi dengan PBKDF2-HMAC-SHA256.")
+        self.chk_enable_login = QCheckBox("Aktifkan login saat aplikasi dibuka")
         self.chk_enable_login.toggled.connect(self._toggle_login_inputs)
-        form_login.addRow("", self.chk_enable_login)
+        lay_login.addWidget(self.chk_enable_login)
+
+        form_login = QFormLayout()
+        form_login.setHorizontalSpacing(18)
+        form_login.setVerticalSpacing(12)
 
         self.input_username = QLineEdit()
-        self.input_username.setPlaceholderText("Masukkan username admin...")
+        self.input_username.setPlaceholderText("Username admin")
+        self.input_username.setMinimumHeight(36)
 
         self.input_password = QLineEdit()
         self.input_password.setPlaceholderText("Kosongkan jika tidak ingin mengubah password")
         self.input_password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.input_password.setMinimumHeight(36)
 
-        form_login.addRow("Username Login:", self.input_username)
-        form_login.addRow("Password Login:", self.input_password)
-        layout.addWidget(grup_login)
+        lbl_u = QLabel("Username Login")
+        lbl_u.setProperty("role", "fieldLabel")
+        lbl_p = QLabel("Password Baru")
+        lbl_p.setProperty("role", "fieldLabel")
+        form_login.addRow(lbl_u, self.input_username)
+        form_login.addRow(lbl_p, self.input_password)
+        lay_login.addLayout(form_login)
+        layout.addWidget(card_login)
 
-        # --- KELOMPOK 4: DATABASE & MAINTENANCE ---
-        lbl_sec3 = QLabel("💾 MAINTENANCE DATABASE")
-        lbl_sec3.setStyleSheet("color: #a78bfa; font-weight: bold; font-size: 14px;")
-        layout.addWidget(lbl_sec3)
+        # --- Kartu 4: Database ---
+        card_db, lay_db = _make_card("Cadangan Database", "Simpan atau pulihkan file database transaksi secara berkala.")
+        row_db = QHBoxLayout()
+        row_db.setSpacing(10)
 
-        grup_db = QWidget()
-        grup_db.setObjectName("Grup")
-        grup_db.setStyleSheet(style_grup)
-        layout_db = QHBoxLayout(grup_db)
-
-        self.btn_backup = QPushButton("📦 Backup Database")
+        self.btn_backup = QPushButton("Backup Database")
+        self.btn_backup.setProperty("variant", "secondary")
         self.btn_backup.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_backup.setStyleSheet(
-            "background-color: #059669; color: white; padding: 10px; "
-            "font-weight: bold; border-radius: 6px; border: none;"
-        )
+        self.btn_backup.setMinimumHeight(36)
         self.btn_backup.clicked.connect(self.proses_backup)
 
-        self.btn_restore = QPushButton("🔄 Restore Database")
+        self.btn_restore = QPushButton("Restore Database")
+        self.btn_restore.setProperty("variant", "secondary")
         self.btn_restore.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_restore.setStyleSheet(
-            "background-color: #d97706; color: white; padding: 10px; "
-            "font-weight: bold; border-radius: 6px; border: none;"
-        )
+        self.btn_restore.setMinimumHeight(36)
         self.btn_restore.clicked.connect(self.proses_restore)
 
-        layout_db.addWidget(self.btn_backup)
-        layout_db.addWidget(self.btn_restore)
-        layout.addWidget(grup_db)
+        row_db.addWidget(self.btn_backup)
+        row_db.addWidget(self.btn_restore)
+        row_db.addStretch()
+        lay_db.addLayout(row_db)
+        layout.addWidget(card_db)
 
-        # --- TOMBOL UTAMA SIMPAN ---
-        self.btn_simpan_config = QPushButton("💾 Simpan Semua Pengaturan")
+        # --- Tombol Simpan ---
+        row_save = QHBoxLayout()
+        row_save.addStretch()
+        self.btn_simpan_config = QPushButton("Simpan Pengaturan")
+        self.btn_simpan_config.setProperty("variant", "primary")
         self.btn_simpan_config.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn_simpan_config.setStyleSheet("""
-            QPushButton {
-                background-color: #2563eb;
-                color: white;
-                padding: 12px;
-                font-size: 14px;
-                font-weight: bold;
-                border-radius: 6px;
-                border: none;
-                margin-top: 10px;
-            }
-            QPushButton:hover { background-color: #1d4ed8; }
-        """)
+        self.btn_simpan_config.setMinimumHeight(40)
+        self.btn_simpan_config.setMinimumWidth(180)
         self.btn_simpan_config.clicked.connect(self.simpan_pengaturan)
-        layout.addWidget(self.btn_simpan_config)
+        row_save.addWidget(self.btn_simpan_config)
+        layout.addLayout(row_save)
 
         layout.addStretch()
-        scroll.setWidget(container)
+
+        body_row.addWidget(content, 1)
+        body_row.addStretch()
+        scroll.setWidget(scroll_body)
         outer_layout.addWidget(scroll)
 
+        theme_manager.theme_changed.connect(self._sync_theme_buttons)
+        self._sync_theme_buttons(theme_manager.mode)
         self.load_pengaturan()
+
+    def _sync_theme_buttons(self, mode: str) -> None:
+        self.btn_mode_light.setProperty("active", "true" if mode == "light" else "false")
+        self.btn_mode_dark.setProperty("active", "true" if mode == "dark" else "false")
+        repolish(self.btn_mode_light)
+        repolish(self.btn_mode_dark)
 
     def _toggle_login_inputs(self, enabled: bool):
         self.input_username.setEnabled(enabled)
@@ -236,7 +266,7 @@ class PengaturanWidget(QWidget):
                 self.lbl_preview_logo.setText("")
                 return
         self.lbl_preview_logo.clear()
-        self.lbl_preview_logo.setText("Belum Ada Logo")
+        self.lbl_preview_logo.setText("Tanpa Logo")
 
     def _assets_dir(self) -> str:
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -266,6 +296,7 @@ class PengaturanWidget(QWidget):
             self._toggle_login_inputs(login_aktif)
             self.input_username.setText(AuthController.get_admin_username())
             self.input_password.clear()
+            self._sync_theme_buttons(theme_manager.mode)
         except Exception as e:
             print(f"Gagal memuat pengaturan: {e}")
 
@@ -302,10 +333,11 @@ class PengaturanWidget(QWidget):
                 return
 
             self.input_password.clear()
+            self.pengaturan_disimpan.emit()
             QMessageBox.information(
                 self,
                 "Berhasil",
-                f"Profil toko & pengaturan nota tersimpan.\n{msg}",
+                f"Profil toko dan pengaturan nota tersimpan.\n{msg}",
             )
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Gagal menyimpan pengaturan: {str(e)}")
@@ -314,12 +346,12 @@ class PengaturanWidget(QWidget):
         try:
             db_asal = get_db_path()
             if not os.path.exists(db_asal):
-                QMessageBox.warning(self, "Gagal", "Database utama tidak ditemukan!")
+                QMessageBox.warning(self, "Gagal", "Database utama tidak ditemukan.")
                 return
             folder_tujuan = QFileDialog.getExistingDirectory(self, "Pilih Folder Simpan Backup")
             if folder_tujuan:
                 shutil.copy2(db_asal, os.path.join(folder_tujuan, "backup_kasir_gorden.db"))
-                QMessageBox.information(self, "Backup Sukses", "Salinan database berhasil disimpan!")
+                QMessageBox.information(self, "Backup Sukses", "Salinan database berhasil disimpan.")
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Gagal backup: {str(e)}")
 
@@ -338,11 +370,21 @@ class PengaturanWidget(QWidget):
                 if konfirmasi == QMessageBox.StandardButton.Yes:
                     shutil.copy2(file_backup, get_db_path())
                     init_database()
+                    theme_manager.load_from_db()
+                    theme_manager.set_theme(theme_manager.mode, persist=False)
                     self.load_pengaturan()
+                    self.pengaturan_disimpan.emit()
                     QMessageBox.information(
                         self,
                         "Restore Sukses",
-                        "Database berhasil dikembalikan dan dimigrasi! Silakan restart aplikasi.",
+                        "Database berhasil dikembalikan dan dimigrasi.",
                     )
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Gagal restore: {str(e)}")
+
+    def closeEvent(self, event):
+        try:
+            theme_manager.theme_changed.disconnect(self._sync_theme_buttons)
+        except TypeError:
+            pass
+        super().closeEvent(event)

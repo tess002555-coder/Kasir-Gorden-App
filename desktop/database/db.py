@@ -184,9 +184,14 @@ def init_database() -> None:
                 alamat TEXT DEFAULT '',
                 kontak TEXT DEFAULT '',
                 logo_path TEXT DEFAULT '',
-                footer_nota TEXT DEFAULT ''
+                footer_nota TEXT DEFAULT '',
+                theme_mode TEXT DEFAULT 'light'
             )
         """)
+        cursor.execute("PRAGMA table_info(toko_settings)")
+        settings_cols = {row[1] for row in cursor.fetchall()}
+        if "theme_mode" not in settings_cols:
+            cursor.execute("ALTER TABLE toko_settings ADD COLUMN theme_mode TEXT DEFAULT 'light'")
 
         # 6. Bersihkan tabel legacy detail_ruangan jika kosong
         cursor.execute(
@@ -299,23 +304,64 @@ def ambil_toko_settings() -> dict:
         "kontak": "",
         "logo_path": "",
         "footer_nota": "",
+        "theme_mode": "light",
     }
     conn = get_connection()
     cursor = conn.cursor()
     try:
         cursor.execute(
-            "SELECT nama_toko, alamat, kontak, logo_path, footer_nota FROM toko_settings WHERE id = 1"
+            "SELECT nama_toko, alamat, kontak, logo_path, footer_nota, theme_mode FROM toko_settings WHERE id = 1"
         )
         row = cursor.fetchone()
         if not row:
             return default
+        raw_mode = str(row[5] or "light").strip().lower()
         return {
             "nama_toko": row[0] or "",
             "alamat": row[1] or "",
             "kontak": row[2] or "",
             "logo_path": row[3] or "",
             "footer_nota": row[4] or "",
+            "theme_mode": "dark" if raw_mode == "dark" else "light",
         }
+    finally:
+        conn.close()
+
+
+def ambil_theme_mode() -> str:
+    """Mengambil preferensi tema UI desktop ('light' atau 'dark')."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("PRAGMA table_info(toko_settings)")
+        cols = {row[1] for row in cursor.fetchall()}
+        if "theme_mode" not in cols:
+            return "light"
+        cursor.execute("SELECT theme_mode FROM toko_settings WHERE id = 1")
+        row = cursor.fetchone()
+        if not row or not row[0]:
+            return "light"
+        return "dark" if str(row[0]).strip().lower() == "dark" else "light"
+    finally:
+        conn.close()
+
+
+def simpan_theme_mode(mode: str) -> None:
+    """Menyimpan preferensi tema tanpa menimpa data profil toko lain."""
+    normalized = "dark" if str(mode).strip().lower() == "dark" else "light"
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO toko_settings (id, theme_mode)
+            VALUES (1, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                theme_mode = excluded.theme_mode
+            """,
+            (normalized,),
+        )
+        conn.commit()
     finally:
         conn.close()
 
