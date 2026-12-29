@@ -34,6 +34,9 @@ py main.py
 ```
 
 - Login dikelola dari menu **Pengaturan** (centang *Aktifkan Login saat Aplikasi Dibuka*).
+- Mendukung **Mode Terang & Mode Gelap** (palet pine & stone, tersimpan otomatis di database).
+- Menu **Simulasi Foto** (Hybrid): edit foto pemasangan gorden secara offline (drag & resize, foto barang/PNG, swatch warna, lipatan 3D, bukaan tengah, bayangan) serta tombol opsional **Render AI** jika Gemini API Key diisi di **Pengaturan**.
+- Hasil simulasi bisa diekspor ke JPG/PNG atau ditautkan langsung ke pesanan dan tampil di **Nota Detail Pesanan**.
 - Password otomatis di-hash dengan **PBKDF2-HMAC-SHA256** (salt acak; akun plaintext/SHA-256 lama otomatis dimigrasi).
 - Dropdown **Batangan/Rel** dan **Aksesoris** dipisahkan berdasarkan kategori masing-masing.
 - Mendukung input desimal koma atau titik pada ukuran lebar/tinggi gorden & vitrase, serta validasi harga > 0 dan konfirmasi jika total pesanan masih Rp 0.
@@ -60,6 +63,7 @@ py main.py
 | --- | --- |
 | `pesanan` | `id`, `nama_pembeli`, `no_hp`, `alamat`, `total_bayar`, `tanggal` (waktu lokal) |
 | `pesanan_detail` | `id`, `id_pesanan`, `nama_ruangan`, ukuran/tipe gorden & vitrase, aksesoris |
-| `barang` | `id`, `nama_barang`, `kategori`, `harga` (`INTEGER`) |
+| `pesanan_foto` | `id`, `id_pesanan`, `judul`, `file_path`, `mode` (`manual`/`ai`), `tanggal` |
+| `barang` | `id`, `nama_barang`, `kategori`, `harga` (`INTEGER`), `foto_path` (desktop) |
 | `login_admin` | `id`, `username`, `password` (PBKDF2-HMAC-SHA256) |
-| `toko_settings` | `id=1`, `nama_toko`, `alamat`, `kontak`, `logo_path`, `footer_nota` |
+| `toko_settings` | `id=1`, `nama_toko`, `alamat`, `kontak`, `logo_path`, `footer_nota`, `theme_mode`, `gemini_api_key`, `gemini_model` |

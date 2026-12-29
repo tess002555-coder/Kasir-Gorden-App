@@ -379,6 +379,11 @@ def build_stylesheet(mode: str) -> str:
             color: {t["text_primary"]};
         }}
 
+        QPushButton[compact="true"] {{
+            padding: 3px 10px;
+            font-size: 12px;
+        }}
+
         /* --- Inputs --- */
         QLineEdit, QTextEdit {{
             background-color: {t["bg_input"]};
@@ -599,6 +604,55 @@ def build_stylesheet(mode: str) -> str:
         QMessageBox QLabel {{
             color: {t["text_primary"]};
             background-color: transparent;
+        }}
+
+        /* --- Sliders & List Widget (Simulasi Foto) --- */
+        QSlider::groove:horizontal {{
+            border: none;
+            height: 4px;
+            background-color: {t["border_strong"]};
+            border-radius: 2px;
+        }}
+
+        QSlider::sub-page:horizontal {{
+            background-color: {t["accent"]};
+            border-radius: 2px;
+        }}
+
+        QSlider::handle:horizontal {{
+            background-color: {t["accent"]};
+            border: 2px solid {t["bg_card"]};
+            width: 14px;
+            height: 14px;
+            margin: -6px 0;
+            border-radius: 7px;
+        }}
+
+        QSlider::handle:horizontal:hover {{
+            background-color: {t["accent_hover"]};
+        }}
+
+        QListWidget {{
+            background-color: {t["bg_subtle"]};
+            color: {t["text_primary"]};
+            border: 1px solid {t["border"]};
+            border-radius: 6px;
+            outline: none;
+            padding: 3px;
+        }}
+
+        QListWidget::item {{
+            padding: 6px 8px;
+            border-radius: 4px;
+        }}
+
+        QListWidget::item:selected {{
+            background-color: {t["selection_bg"]};
+            color: {t["selection_text"]};
+        }}
+
+        QListWidget::item:hover {{
+            background-color: {t["bg_hover"]};
         }}
     """
 

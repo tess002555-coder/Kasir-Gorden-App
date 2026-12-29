@@ -1,5 +1,9 @@
+import base64
 from datetime import datetime
 import html
+import io
+import os
+from PIL import Image
 from PyQt6.QtCore import QPoint, Qt
 from PyQt6.QtGui import QCursor
 from PyQt6.QtWidgets import (
@@ -20,6 +24,7 @@ from PyQt6.QtWidgets import (
 )
 from database.db import (
     ambil_detail_ruangan,
+    ambil_foto_pesanan,
     ambil_semua_pesanan,
     ambil_toko_settings,
     get_connection,
@@ -328,6 +333,38 @@ class DetailRuanganDialog(QDialog):
                     f"<p style='margin-top: 14px; font-size: 11px; color: {t['text_muted']}; "
                     f"text-align: center;'>{footer_html}</p>"
                 )
+
+            # Lampiran Foto Simulasi yang ditautkan ke pesanan
+            foto_list = ambil_foto_pesanan(id_pesanan)
+            valid_fotos = [f for f in foto_list if f[2] and os.path.exists(f[2])]
+            if valid_fotos:
+                html_output += (
+                    f"<div style='border-top: 1px solid {t['border']}; margin: 18px 0 10px 0;'>&nbsp;</div>"
+                    f"<div style='font-size: 13px; font-weight: 700; color: {t['text_primary']}; margin-bottom: 8px;'>"
+                    f"Lampiran Simulasi Foto ({len(valid_fotos)})</div>"
+                )
+                for _fid, judul_f, path_f, mode_f, tgl_f in valid_fotos:
+                    try:
+                        img = Image.open(path_f).convert("RGB")
+                        img.thumbnail((560, 400), Image.Resampling.LANCZOS)
+                        buf = io.BytesIO()
+                        img.save(buf, format="JPEG", quality=82)
+                        b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+                        mode_lbl = "Render AI" if mode_f == "ai" else "Editor Offline"
+                        html_output += (
+                            f"<table width='100%' cellspacing='0' cellpadding='0' border='1' "
+                            f"bordercolor='{t['border']}' style='border-collapse: collapse; margin-bottom: 12px;'>"
+                            f"<tr><td style='background-color: {t['bg_subtle']}; padding: 8px 12px; "
+                            f"font-size: 12px; font-weight: 600; color: {t['text_primary']};'>"
+                            f"{esc(judul_f or 'Simulasi')} "
+                            f"<span style='color: {t['text_muted']}; font-weight: 400;'>"
+                            f"({mode_lbl} &middot; {esc(str(tgl_f or ''))})</span></td></tr>"
+                            f"<tr><td align='center' style='background-color: {t['bg_card']}; padding: 12px;'>"
+                            f"<img src='data:image/jpeg;base64,{b64}' width='460' />"
+                            f"</td></tr></table>"
+                        )
+                    except Exception:
+                        pass
 
             self.txt_detail.setHtml(html_output)
         except Exception as e:

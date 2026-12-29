@@ -19,6 +19,7 @@ from views.data_barang import DataBarang
 from views.login_window import LoginWindow
 from views.pengaturan_widget import PengaturanWidget
 from views.riwayat_transaksi import RiwayatTransaksi
+from views.simulasi_foto import SimulasiFotoWidget
 
 
 class MainWindow(QWidget):
@@ -68,12 +69,14 @@ class MainWindow(QWidget):
         self.btn_dashboard = QPushButton("Pesanan Baru")
         self.btn_data_barang = QPushButton("Data Barang")
         self.btn_riwayat = QPushButton("Riwayat Transaksi")
+        self.btn_simulasi = QPushButton("Simulasi Foto")
         self.btn_pengaturan = QPushButton("Pengaturan")
 
         self.nav_buttons = [
             self.btn_dashboard,
             self.btn_data_barang,
             self.btn_riwayat,
+            self.btn_simulasi,
             self.btn_pengaturan,
         ]
         for btn in self.nav_buttons:
@@ -128,6 +131,7 @@ class MainWindow(QWidget):
         self.halaman_riwayat = RiwayatTransaksi()
         self.halaman_barang = DataBarang()
         self.halaman_pengaturan = PengaturanWidget()
+        self.halaman_simulasi = SimulasiFotoWidget()
 
         self.halaman_input.transaksi_disimpan.connect(self.halaman_riwayat.muat_data_ke_tabel)
         self.halaman_pengaturan.pengaturan_disimpan.connect(self.refresh_brand_subtitle)
@@ -136,10 +140,12 @@ class MainWindow(QWidget):
         self.pages.addWidget(self.halaman_riwayat)     # 1
         self.pages.addWidget(self.halaman_barang)      # 2
         self.pages.addWidget(self.halaman_pengaturan)  # 3
+        self.pages.addWidget(self.halaman_simulasi)    # 4
 
         self.btn_dashboard.clicked.connect(self.buka_halaman_dashboard)
         self.btn_data_barang.clicked.connect(self.buka_halaman_data_barang)
         self.btn_riwayat.clicked.connect(self.buka_halaman_riwayat)
+        self.btn_simulasi.clicked.connect(self.buka_halaman_simulasi)
         self.btn_pengaturan.clicked.connect(self.buka_halaman_pengaturan)
         self.btn_logout.clicked.connect(self.proses_logout)
 
@@ -183,6 +189,11 @@ class MainWindow(QWidget):
         self.pages.setCurrentIndex(2)
         self._set_active_nav(self.btn_data_barang)
         self.halaman_barang.load_data()
+
+    def buka_halaman_simulasi(self):
+        self.pages.setCurrentIndex(4)
+        self._set_active_nav(self.btn_simulasi)
+        self.halaman_simulasi.muat_daftar_barang()
 
     def buka_halaman_pengaturan(self):
         self.pages.setCurrentIndex(3)

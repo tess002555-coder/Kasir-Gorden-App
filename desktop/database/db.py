@@ -61,12 +61,15 @@ def _migrate_barang_table(cursor: sqlite3.Cursor) -> None:
 
     has_harga = "harga" in col_types
     has_hpm = "harga_per_meter" in col_types
+    has_foto = "foto_path" in col_types
 
     select_cols = ["id", "nama_barang", "kategori"]
     if has_harga:
         select_cols.append("harga")
     if has_hpm:
         select_cols.append("harga_per_meter")
+    if has_foto:
+        select_cols.append("foto_path")
 
     cursor.execute(f"SELECT {', '.join(select_cols)} FROM barang ORDER BY id ASC")
     rows = cursor.fetchall()
@@ -78,12 +81,15 @@ def _migrate_barang_table(cursor: sqlite3.Cursor) -> None:
         if has_harga:
             idx += 1
         raw_hpm = row[idx] if has_hpm else None
+        if has_hpm:
+            idx += 1
+        raw_foto = row[idx] if has_foto else ""
 
         harga_val = _parse_int_harga(raw_harga)
         if harga_val == 0 and raw_hpm is not None:
             harga_val = _parse_int_harga(raw_hpm)
 
-        migrated.append((row[0], str(row[1]).strip(), str(row[2]).strip(), harga_val))
+        migrated.append((row[0], str(row[1]).strip(), str(row[2]).strip(), harga_val, str(raw_foto or "").strip()))
 
     cursor.execute("DROP TABLE IF EXISTS barang_new")
     cursor.execute("""
@@ -91,12 +97,13 @@ def _migrate_barang_table(cursor: sqlite3.Cursor) -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             nama_barang TEXT NOT NULL,
             kategori TEXT NOT NULL,
-            harga INTEGER NOT NULL DEFAULT 0
+            harga INTEGER NOT NULL DEFAULT 0,
+            foto_path TEXT DEFAULT ''
         )
     """)
     if migrated:
         cursor.executemany(
-            "INSERT INTO barang_new (id, nama_barang, kategori, harga) VALUES (?, ?, ?, ?)",
+            "INSERT INTO barang_new (id, nama_barang, kategori, harga, foto_path) VALUES (?, ?, ?, ?, ?)",
             migrated,
         )
     cursor.execute("DROP TABLE barang")
@@ -152,10 +159,15 @@ def init_database() -> None:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 nama_barang TEXT NOT NULL,
                 kategori TEXT NOT NULL,
-                harga INTEGER NOT NULL DEFAULT 0
+                harga INTEGER NOT NULL DEFAULT 0,
+                foto_path TEXT DEFAULT ''
             )
         """)
         _migrate_barang_table(cursor)
+        cursor.execute("PRAGMA table_info(barang)")
+        barang_cols = {row[1] for row in cursor.fetchall()}
+        if "foto_path" not in barang_cols:
+            cursor.execute("ALTER TABLE barang ADD COLUMN foto_path TEXT DEFAULT ''")
 
         # 4. Tabel Login Admin
         cursor.execute("""
@@ -185,13 +197,34 @@ def init_database() -> None:
                 kontak TEXT DEFAULT '',
                 logo_path TEXT DEFAULT '',
                 footer_nota TEXT DEFAULT '',
-                theme_mode TEXT DEFAULT 'light'
+                theme_mode TEXT DEFAULT 'light',
+                gemini_api_key TEXT DEFAULT '',
+                gemini_model TEXT DEFAULT 'gemini-2.5-flash-image'
             )
         """)
         cursor.execute("PRAGMA table_info(toko_settings)")
         settings_cols = {row[1] for row in cursor.fetchall()}
         if "theme_mode" not in settings_cols:
             cursor.execute("ALTER TABLE toko_settings ADD COLUMN theme_mode TEXT DEFAULT 'light'")
+        if "gemini_api_key" not in settings_cols:
+            cursor.execute("ALTER TABLE toko_settings ADD COLUMN gemini_api_key TEXT DEFAULT ''")
+        if "gemini_model" not in settings_cols:
+            cursor.execute(
+                "ALTER TABLE toko_settings ADD COLUMN gemini_model TEXT DEFAULT 'gemini-2.5-flash-image'"
+            )
+
+        # 5b. Tabel Lampiran Foto Simulasi Pesanan
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS pesanan_foto (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                id_pesanan INTEGER NOT NULL,
+                judul TEXT DEFAULT '',
+                file_path TEXT NOT NULL,
+                mode TEXT DEFAULT 'manual',
+                tanggal TIMESTAMP DEFAULT (datetime('now', 'localtime')),
+                FOREIGN KEY (id_pesanan) REFERENCES pesanan(id) ON DELETE CASCADE
+            )
+        """)
 
         # 6. Bersihkan tabel legacy detail_ruangan jika kosong
         cursor.execute(
@@ -362,6 +395,131 @@ def simpan_theme_mode(mode: str) -> None:
             (normalized,),
         )
         conn.commit()
+    finally:
+        conn.close()
+
+
+def ambil_semua_barang_lengkap(kategori: str = "Semua") -> list[tuple]:
+    """Mengambil master barang beserta foto_path: (id, nama_barang, kategori, harga, foto_path)."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        if not kategori or kategori == "Semua":
+            cursor.execute(
+                "SELECT id, nama_barang, kategori, harga, COALESCE(foto_path, '') "
+                "FROM barang ORDER BY kategori, nama_barang"
+            )
+        else:
+            cursor.execute(
+                "SELECT id, nama_barang, kategori, harga, COALESCE(foto_path, '') "
+                "FROM barang WHERE kategori = ? ORDER BY nama_barang",
+                (kategori,),
+            )
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
+def ambil_ai_settings() -> dict:
+    """Mengambil konfigurasi Gemini AI opsional dari toko_settings."""
+    default = {"api_key": "", "model": "gemini-2.5-flash-image"}
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("PRAGMA table_info(toko_settings)")
+        cols = {row[1] for row in cursor.fetchall()}
+        if "gemini_api_key" not in cols:
+            return default
+        cursor.execute("SELECT gemini_api_key, gemini_model FROM toko_settings WHERE id = 1")
+        row = cursor.fetchone()
+        if not row:
+            return default
+        return {
+            "api_key": (row[0] or "").strip(),
+            "model": (row[1] or "gemini-2.5-flash-image").strip() or "gemini-2.5-flash-image",
+        }
+    finally:
+        conn.close()
+
+
+def simpan_ai_settings(api_key: str, model: str) -> None:
+    """Menyimpan konfigurasi Gemini AI tanpa menimpa profil toko atau tema."""
+    model_clean = (model or "").strip() or "gemini-2.5-flash-image"
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO toko_settings (id, gemini_api_key, gemini_model)
+            VALUES (1, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                gemini_api_key = excluded.gemini_api_key,
+                gemini_model = excluded.gemini_model
+            """,
+            ((api_key or "").strip(), model_clean),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def simpan_foto_pesanan(id_pesanan: int, judul: str, file_path: str, mode: str = "manual") -> int:
+    """Menyimpan lampiran foto simulasi yang ditautkan ke pesanan."""
+    from datetime import datetime
+    waktu_lokal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            INSERT INTO pesanan_foto (id_pesanan, judul, file_path, mode, tanggal)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                int(id_pesanan),
+                (judul or "").strip() or "Simulasi Pemasangan",
+                (file_path or "").strip(),
+                "ai" if mode == "ai" else "manual",
+                waktu_lokal,
+            ),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+    finally:
+        conn.close()
+
+
+def ambil_foto_pesanan(id_pesanan: int) -> list[tuple]:
+    """Mengambil lampiran foto simulasi untuk pesanan tertentu."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(
+            """
+            SELECT id, judul, file_path, mode, tanggal
+            FROM pesanan_foto
+            WHERE id_pesanan = ?
+            ORDER BY id DESC
+            """,
+            (int(id_pesanan),),
+        )
+        return cursor.fetchall()
+    finally:
+        conn.close()
+
+
+def hapus_foto_pesanan(foto_id: int) -> bool:
+    """Menghapus catatan lampiran foto simulasi berdasarkan ID."""
+    conn = get_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute("DELETE FROM pesanan_foto WHERE id = ?", (int(foto_id),))
+        conn.commit()
+        return True
+    except Exception as e:
+        conn.rollback()
+        print(f"[DB] Error menghapus foto simulasi #{foto_id}: {e}")
+        return False
     finally:
         conn.close()
 

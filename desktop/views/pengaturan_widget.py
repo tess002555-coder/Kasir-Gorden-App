@@ -19,9 +19,11 @@ from PyQt6.QtWidgets import (
 )
 from controllers.auth_controller import AuthController
 from database.db import (
+    ambil_ai_settings,
     ambil_toko_settings,
     get_db_path,
     init_database,
+    simpan_ai_settings,
     simpan_toko_settings,
 )
 from utils.theme import repolish, theme_manager
@@ -196,7 +198,34 @@ class PengaturanWidget(QWidget):
         lay_login.addLayout(form_login)
         layout.addWidget(card_login)
 
-        # --- Kartu 4: Database ---
+        # --- Kartu 4: Integrasi AI (Opsional) ---
+        card_ai, lay_ai = _make_card(
+            "Integrasi AI (Opsional)",
+            "Isi Gemini API Key untuk mengaktifkan tombol Render AI di menu Simulasi Foto.",
+        )
+        form_ai = QFormLayout()
+        form_ai.setHorizontalSpacing(18)
+        form_ai.setVerticalSpacing(12)
+
+        self.input_gemini_key = QLineEdit()
+        self.input_gemini_key.setPlaceholderText("Kosongkan jika hanya memakai editor offline")
+        self.input_gemini_key.setEchoMode(QLineEdit.EchoMode.Password)
+        self.input_gemini_key.setMinimumHeight(36)
+
+        self.input_gemini_model = QLineEdit()
+        self.input_gemini_model.setPlaceholderText("gemini-2.5-flash-image")
+        self.input_gemini_model.setMinimumHeight(36)
+
+        lbl_gk = QLabel("Gemini API Key")
+        lbl_gk.setProperty("role", "fieldLabel")
+        lbl_gm = QLabel("Model Gambar")
+        lbl_gm.setProperty("role", "fieldLabel")
+        form_ai.addRow(lbl_gk, self.input_gemini_key)
+        form_ai.addRow(lbl_gm, self.input_gemini_model)
+        lay_ai.addLayout(form_ai)
+        layout.addWidget(card_ai)
+
+        # --- Kartu 5: Database ---
         card_db, lay_db = _make_card("Cadangan Database", "Simpan atau pulihkan file database transaksi secara berkala.")
         row_db = QHBoxLayout()
         row_db.setSpacing(10)
@@ -296,6 +325,11 @@ class PengaturanWidget(QWidget):
             self._toggle_login_inputs(login_aktif)
             self.input_username.setText(AuthController.get_admin_username())
             self.input_password.clear()
+
+            ai_cfg = ambil_ai_settings()
+            self.input_gemini_key.setText(ai_cfg["api_key"])
+            self.input_gemini_model.setText(ai_cfg["model"])
+
             self._sync_theme_buttons(theme_manager.mode)
         except Exception as e:
             print(f"Gagal memuat pengaturan: {e}")
@@ -320,6 +354,10 @@ class PengaturanWidget(QWidget):
                 self.input_kontak.text(),
                 logo_to_save,
                 self.input_footer_nota.toPlainText(),
+            )
+            simpan_ai_settings(
+                self.input_gemini_key.text(),
+                self.input_gemini_model.text(),
             )
 
             enable_login = self.chk_enable_login.isChecked()
