@@ -1,6 +1,6 @@
 import sqlite3
 from database.db import get_connection
-from utils.security import hash_password, verify_password
+from utils.security import hash_password, is_pbkdf2_hash, verify_password
 
 
 class AuthController:
@@ -73,15 +73,14 @@ class AuthController:
                 return False, "Username tidak ditemukan."
 
             user_id, stored_password = row[0], str(row[1] or "")
-            if verify_password(stored_password, password):
-                return True, "Login berhasil!"
-
-            if stored_password == password:
-                cursor.execute(
-                    "UPDATE login_admin SET password = ? WHERE id = ?",
-                    (hash_password(password), user_id),
-                )
-                conn.commit()
+            if verify_password(stored_password, password) or stored_password == password:
+                # Auto-upgrade hash SHA-256 legacy atau plaintext ke PBKDF2-HMAC-SHA256
+                if not is_pbkdf2_hash(stored_password):
+                    cursor.execute(
+                        "UPDATE login_admin SET password = ? WHERE id = ?",
+                        (hash_password(password), user_id),
+                    )
+                    conn.commit()
                 return True, "Login berhasil!"
 
             return False, "Password salah. Coba lagi."

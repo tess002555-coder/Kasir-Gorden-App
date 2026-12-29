@@ -1,3 +1,4 @@
+from datetime import datetime
 from PyQt6.QtWidgets import (QWidget, QVBoxLayout, QHBoxLayout, QLineEdit,
                              QPushButton, QLabel, QGroupBox, QScrollArea, QComboBox, QMessageBox)
 from PyQt6.QtCore import Qt, pyqtSignal, QRegularExpression
@@ -268,6 +269,7 @@ class DashboardInput(QWidget):
         temp_master = {
             "Gorden": ["-- Pilih Barang --"],
             "Vitrase": ["-- Pilih Barang --"],
+            "Batangan": ["-- Pilih Barang --"],
             "Aksesoris": ["-- Pilih Barang --"],
         }
         temp_harga = {"-- Pilih Barang --": 0, "": 0}
@@ -298,17 +300,17 @@ class DashboardInput(QWidget):
 
     def isi_dropdown_barang(self):
         self.putus_atau_sambung_sinyal_input(buka=False)
-        
+
         self.cmb_g_tipe.clear(); self.cmb_g_tipe.addItems(self.master_barang["Gorden"])
         self.cmb_v_tipe.clear(); self.cmb_v_tipe.addItems(self.master_barang["Vitrase"])
-        
-        self.cmb_a_batang.clear(); self.cmb_a_batang.addItems(self.master_barang["Aksesoris"])
-        self.cmb_a_batang_vitrase.clear(); self.cmb_a_batang_vitrase.addItems(self.master_barang["Aksesoris"])
+
+        self.cmb_a_batang.clear(); self.cmb_a_batang.addItems(self.master_barang["Batangan"])
+        self.cmb_a_batang_vitrase.clear(); self.cmb_a_batang_vitrase.addItems(self.master_barang["Batangan"])
         self.cmb_a_renda.clear(); self.cmb_a_renda.addItems(self.master_barang["Aksesoris"])
         self.cmb_a_ring.clear(); self.cmb_a_ring.addItems(self.master_barang["Aksesoris"])
         self.cmb_a_tali.clear(); self.cmb_a_tali.addItems(self.master_barang["Aksesoris"])
         self.cmb_a_hook.clear(); self.cmb_a_hook.addItems(self.master_barang["Aksesoris"])
-        
+
         self.putus_atau_sambung_sinyal_input(buka=True)
 
     def tambah_ruangan_baru(self):
@@ -480,21 +482,33 @@ class DashboardInput(QWidget):
         self.ambil_master_barang_db()
         total_bayar = self.hitung_total_harga_realtime()
 
+        if total_bayar <= 0:
+            konfirmasi = QMessageBox.question(
+                self,
+                "Konfirmasi Total Rp 0",
+                "Total harga masih Rp 0. Yakin ingin tetap menyimpan pesanan ini?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if konfirmasi != QMessageBox.StandardButton.Yes:
+                return
+
         conn = None
         try:
             conn = get_connection()
             cursor = conn.cursor()
 
+            waktu_lokal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
                 """
-                INSERT INTO pesanan (nama_pembeli, no_hp, alamat, total_bayar)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO pesanan (nama_pembeli, no_hp, alamat, total_bayar, tanggal)
+                VALUES (?, ?, ?, ?, ?)
                 """,
                 (
                     nama_pembeli,
                     self.input_hp.text().strip(),
                     self.input_alamat.text().strip(),
                     total_bayar,
+                    waktu_lokal,
                 ),
             )
             id_pesanan_baru = cursor.lastrowid

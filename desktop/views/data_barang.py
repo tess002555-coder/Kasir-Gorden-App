@@ -184,6 +184,10 @@ class DataBarang(QWidget):
             QMessageBox.warning(self, "Salah Input", "Harga harus berupa angka murni!")
             return
 
+        if harga <= 0:
+            QMessageBox.warning(self, "Salah Input", "Harga harus lebih dari 0!")
+            return
+
         conn = None
         try:
             conn = get_connection()
@@ -269,7 +273,7 @@ class DataBarang(QWidget):
                     harga_raw = str(raw_harga_cell).split('.')[0]
                     harga_clean = ''.join(filter(str.isdigit, harga_raw))
 
-                    if nama and kategori and harga_clean:
+                    if nama and kategori and harga_clean and int(harga_clean) > 0:
                         cursor.execute(
                             "INSERT INTO barang (nama_barang, kategori, harga) VALUES (?, ?, ?)",
                             (nama, kategori, int(harga_clean)),

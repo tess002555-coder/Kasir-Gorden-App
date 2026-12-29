@@ -5,6 +5,7 @@ Halaman Input Pesanan Baru — KasirGorden Mobile (Flet 0.86+)
 """
 
 import copy
+from datetime import datetime
 import threading
 import flet as ft
 from database.db import get_connection
@@ -32,7 +33,7 @@ def _to_float(val) -> float:
 
 def _load_master_barang() -> tuple[dict, dict]:
     """Ambil data master barang dari DB. Return: (master_dict, harga_map)."""
-    master = {"Gorden": [], "Vitrase": [], "Aksesoris": []}
+    master = {"Gorden": [], "Vitrase": [], "Batangan": [], "Aksesoris": []}
     harga = {}
     conn = None
     try:
@@ -98,7 +99,7 @@ def order_new_view(page: ft.Page) -> ft.View:
 
     list_ruangan: list[dict] = []
     harga_map: dict = {}
-    master_barang: dict = {"Gorden": [], "Vitrase": [], "Aksesoris": []}
+    master_barang: dict = {"Gorden": [], "Vitrase": [], "Batangan": [], "Aksesoris": []}
     idx_aktif: list[int] = [0]
 
     def show_snack(message: str, bgcolor: str = SUCCESS, icon=None) -> None:
@@ -135,7 +136,7 @@ def order_new_view(page: ft.Page) -> ft.View:
         fill_color=ft.Colors.with_opacity(0.04, PRIMARY),
     )
     txt_hp = ft.TextField(
-        label="No. HP / WA *",
+        label="No. HP / WA",
         hint_text="08xxxxxxxxxx",
         prefix_icon=ft.Icons.PHONE_OUTLINED,
         border_radius=12,
@@ -209,8 +210,8 @@ def order_new_view(page: ft.Page) -> ft.View:
 
     dd_g_tipe = make_dd("Jenis Kain Gorden", master_barang["Gorden"])
     dd_v_tipe = make_dd("Jenis Kain Vitrase", master_barang["Vitrase"])
-    dd_a_batang = make_dd("Rel/Batang Gorden", master_barang["Aksesoris"])
-    dd_a_batang_v = make_dd("Rel/Batang Vitrase", master_barang["Aksesoris"])
+    dd_a_batang = make_dd("Rel/Batang Gorden", master_barang["Batangan"])
+    dd_a_batang_v = make_dd("Rel/Batang Vitrase", master_barang["Batangan"])
     dd_a_renda = make_dd("Renda/Poni Gorden", master_barang["Aksesoris"])
     dd_a_ring = make_dd("Ring Gorden", master_barang["Aksesoris"])
     dd_a_tali = make_dd("Tali Gorden", master_barang["Aksesoris"])
@@ -359,9 +360,10 @@ def order_new_view(page: ft.Page) -> ft.View:
         try:
             conn = get_connection()
             cursor = conn.cursor()
+            waktu_lokal = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             cursor.execute(
-                "INSERT INTO pesanan (nama_pembeli, no_hp, alamat, total_bayar) VALUES (?, ?, ?, ?)",
-                (nama_pembeli, no_hp, alamat, total_bayar),
+                "INSERT INTO pesanan (nama_pembeli, no_hp, alamat, total_bayar, tanggal) VALUES (?, ?, ?, ?, ?)",
+                (nama_pembeli, no_hp, alamat, total_bayar, waktu_lokal),
             )
             id_pesanan = cursor.lastrowid
 
@@ -406,11 +408,12 @@ def order_new_view(page: ft.Page) -> ft.View:
     def _refresh_dropdowns():
         opts_g = [ft.dropdown.Option(NONE_VAL)] + [ft.dropdown.Option(o) for o in master_barang["Gorden"]]
         opts_v = [ft.dropdown.Option(NONE_VAL)] + [ft.dropdown.Option(o) for o in master_barang["Vitrase"]]
+        opts_b = [ft.dropdown.Option(NONE_VAL)] + [ft.dropdown.Option(o) for o in master_barang["Batangan"]]
         opts_a = [ft.dropdown.Option(NONE_VAL)] + [ft.dropdown.Option(o) for o in master_barang["Aksesoris"]]
         dd_g_tipe.options = opts_g
         dd_v_tipe.options = opts_v
-        dd_a_batang.options = opts_a
-        dd_a_batang_v.options = opts_a
+        dd_a_batang.options = opts_b
+        dd_a_batang_v.options = opts_b
         dd_a_renda.options = opts_a
         dd_a_ring.options = opts_a
         dd_a_tali.options = opts_a
@@ -436,6 +439,15 @@ def order_new_view(page: ft.Page) -> ft.View:
         show_snack(msg, bgcolor=ERROR_C)
         page.update()
 
+    def _mulai_simpan(nama_pembeli: str, no_hp: str, alamat: str, snapshot_ruangan: list[dict], total_bayar: int):
+        btn_simpan.disabled = True
+        page.update()
+        threading.Thread(
+            target=_do_save,
+            args=(nama_pembeli, no_hp, alamat, snapshot_ruangan, total_bayar),
+            daemon=True,
+        ).start()
+
     def on_simpan_click(e):
         nama_pembeli = txt_nama.value.strip() if txt_nama.value else ""
         if not nama_pembeli:
@@ -448,13 +460,28 @@ def order_new_view(page: ft.Page) -> ft.View:
         alamat = (txt_alamat.value or "").strip()
         total_bayar = _hitung_total(snapshot_ruangan, harga_map)
 
-        btn_simpan.disabled = True
-        page.update()
-        threading.Thread(
-            target=_do_save,
-            args=(nama_pembeli, no_hp, alamat, snapshot_ruangan, total_bayar),
-            daemon=True,
-        ).start()
+        if total_bayar <= 0:
+            def _batal(ev):
+                page.pop_dialog()
+
+            def _lanjut(ev):
+                page.pop_dialog()
+                _mulai_simpan(nama_pembeli, no_hp, alamat, snapshot_ruangan, total_bayar)
+
+            dlg = ft.AlertDialog(
+                modal=True,
+                title=ft.Text("Konfirmasi Total Rp 0", weight=ft.FontWeight.W_700),
+                content=ft.Text("Total harga masih Rp 0. Yakin ingin tetap menyimpan pesanan ini?"),
+                actions=[
+                    ft.TextButton("Batal", on_click=_batal),
+                    ft.TextButton("Tetap Simpan", on_click=_lanjut),
+                ],
+                actions_alignment=ft.MainAxisAlignment.END,
+            )
+            page.show_dialog(dlg)
+            return
+
+        _mulai_simpan(nama_pembeli, no_hp, alamat, snapshot_ruangan, total_bayar)
 
     btn_simpan.on_click = on_simpan_click
 
@@ -462,6 +489,7 @@ def order_new_view(page: ft.Page) -> ft.View:
         nonlocal harga_map
         master_barang["Gorden"] = mb["Gorden"]
         master_barang["Vitrase"] = mb["Vitrase"]
+        master_barang["Batangan"] = mb["Batangan"]
         master_barang["Aksesoris"] = mb["Aksesoris"]
         harga_map = hm
         _refresh_dropdowns()

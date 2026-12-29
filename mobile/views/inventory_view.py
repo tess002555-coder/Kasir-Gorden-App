@@ -282,6 +282,12 @@ def inventory_view(page: ft.Page) -> ft.View:
                 page.update()
                 return
 
+            if harga_v <= 0:
+                lbl_err_form.value = "Harga harus lebih dari 0."
+                lbl_err_form.visible = True
+                page.update()
+                return
+
             lbl_err_form.visible = False
             ok = _save_barang(nama_v, kat_v, harga_v, edit_id)
             page.pop_dialog()

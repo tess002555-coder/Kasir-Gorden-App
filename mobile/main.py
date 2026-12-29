@@ -63,25 +63,31 @@ def main(page: ft.Page) -> None:
     page.bgcolor = BG_TOP
 
     def route_change(e: ft.RouteChangeEvent) -> None:
-        page.views.clear()
         route = page.route
 
-        route_map = {
-            "/login": lambda: login_view(page),
-            "/": lambda: login_view(page),
-            "": lambda: login_view(page),
-            "/dashboard": lambda: dashboard_view(page),
+        sub_routes = {
             "/order_new": lambda: order_new_view(page),
             "/order_history": lambda: order_history_view(page),
             "/inventory": lambda: inventory_view(page),
             "/settings": lambda: settings_view(page),
         }
 
-        builder = route_map.get(route)
-        if builder:
-            page.views.append(builder())
+        if route in ("/", "", "/login"):
+            page.views.clear()
+            page.views.append(login_view(page))
+        elif route == "/dashboard":
+            page.views.clear()
+            page.views.append(dashboard_view(page))
+        elif route in sub_routes:
+            if page.views and page.views[0].route == "/dashboard":
+                del page.views[1:]
+            else:
+                page.views.clear()
+                page.views.append(dashboard_view(page))
+            page.views.append(sub_routes[route]())
         else:
             print(f"[Router] Route tidak dikenal: '{route}' - redirect /login")
+            page.views.clear()
             page.views.append(login_view(page))
 
         page.update()

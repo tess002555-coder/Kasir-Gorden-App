@@ -116,7 +116,7 @@ def init_database() -> None:
                 no_hp TEXT DEFAULT '',
                 alamat TEXT DEFAULT '',
                 total_bayar INTEGER DEFAULT 0,
-                tanggal TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+                tanggal TIMESTAMP DEFAULT (datetime('now', 'localtime'))
             )
         """)
         cursor.execute("PRAGMA table_info(pesanan)")
@@ -124,7 +124,7 @@ def init_database() -> None:
         if "total_bayar" not in pesanan_cols:
             cursor.execute("ALTER TABLE pesanan ADD COLUMN total_bayar INTEGER DEFAULT 0")
         if "tanggal" not in pesanan_cols:
-            cursor.execute("ALTER TABLE pesanan ADD COLUMN tanggal TIMESTAMP DEFAULT CURRENT_TIMESTAMP")
+            cursor.execute("ALTER TABLE pesanan ADD COLUMN tanggal TIMESTAMP DEFAULT (datetime('now', 'localtime'))")
 
         # 2. Tabel Detail Ruangan Pesanan
         cursor.execute("""
@@ -165,6 +165,16 @@ def init_database() -> None:
                 password TEXT NOT NULL
             )
         """)
+        # Auto-hash password plaintext lama ke PBKDF2-HMAC-SHA256
+        from utils.security import hash_password, is_hashed_password
+        cursor.execute("SELECT id, password FROM login_admin")
+        for uid, raw_pw in cursor.fetchall():
+            pw_text = str(raw_pw or "").strip()
+            if pw_text and not is_hashed_password(pw_text):
+                cursor.execute(
+                    "UPDATE login_admin SET password = ? WHERE id = ?",
+                    (hash_password(pw_text), uid),
+                )
 
         # 5. Tabel Pengaturan Toko (baris tunggal id=1)
         cursor.execute("""
