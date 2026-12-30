@@ -124,7 +124,7 @@ def login_view(page: ft.Page) -> ft.View:
             ft.Column(
                 controls=[
                     ft.Text(
-                        store_name or "Kasir Gorden",
+                        store_name or "Kasir Gorden App",
                         size=20,
                         weight=ft.FontWeight.W_700,
                         color=t["text"],
@@ -249,7 +249,7 @@ def login_view(page: ft.Page) -> ft.View:
     )
 
     footer = ft.Text(
-        "Kasir Gorden · Aplikasi Mobile",
+        "Kasir Gorden App",
         size=11,
         color=t["text_muted"],
         text_align=ft.TextAlign.CENTER,

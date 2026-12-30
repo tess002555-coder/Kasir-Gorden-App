@@ -346,9 +346,9 @@ def settings_view(page: ft.Page) -> ft.View:
         dlg = ft.AlertDialog(
             modal=True,
             bgcolor=t["bg_surface"],
-            title=ft.Text("Tentang Kasir Gorden", weight=ft.FontWeight.W_700, color=t["text"]),
+            title=ft.Text("Tentang Kasir Gorden App", weight=ft.FontWeight.W_700, color=t["text"]),
             content=ft.Text(
-                "Kasir Gorden Mobile\n"
+                "Kasir Gorden App\n"
                 "Dibangun dengan Flet dan SQLite.\n"
                 "Selaras dengan versi Desktop: tema Terang & Gelap, katalog foto barang, "
                 "transaksi multi-ruangan, serta Simulasi Foto & Prompt Gemini Web.",
@@ -399,7 +399,7 @@ def settings_view(page: ft.Page) -> ft.View:
                 ),
                 ft.Column(
                     controls=[
-                        ft.Text("Kasir Gorden Mobile", size=16, weight=ft.FontWeight.W_700, color=t["text"]),
+                        ft.Text("Kasir Gorden App", size=16, weight=ft.FontWeight.W_700, color=t["text"]),
                         ft.Text("Sistem Kasir & Simulasi Pemasangan", size=12, color=t["text_secondary"]),
                     ],
                     spacing=2,
@@ -514,7 +514,7 @@ def settings_view(page: ft.Page) -> ft.View:
                         ft.Container(height=8),
                         setting_row(ft.Icons.BACKUP_OUTLINED, "Backup Database", "Simpan salinan ke mobile/backups/", on_tap=do_backup),
                         ft.Container(height=8),
-                        setting_row(ft.Icons.INFO_OUTLINE_ROUNDED, "Tentang Aplikasi", "Kasir Gorden Mobile", on_tap=open_about_dialog),
+                        setting_row(ft.Icons.INFO_OUTLINE_ROUNDED, "Tentang Aplikasi", "Kasir Gorden App", on_tap=open_about_dialog),
                         ft.Container(height=22),
                         ft.Row(
                             controls=[

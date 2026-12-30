@@ -44,7 +44,7 @@ def init_app_database() -> None:
 
 def main(page: ft.Page) -> None:
     """Fungsi utama Flet dengan View-based Routing dan tema Pine-and-Stone."""
-    page.title = "Kasir Gorden"
+    page.title = "Kasir Gorden App"
     page.padding = 0
     page.data = {}
 

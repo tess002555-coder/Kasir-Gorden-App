@@ -75,7 +75,7 @@ def dashboard_view(page: ft.Page) -> ft.View:
         page.run_task(page.push_route, "/login")
 
     app_bar = surface_app_bar(
-        title=store_name or "Kasir Gorden",
+        title=store_name or "Kasir Gorden App",
         tokens=t,
         leading=ft.Container(
             content=ft.Image(

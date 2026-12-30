@@ -24,7 +24,7 @@ class LoginWindow(QWidget):
         self.switch_to_main = switch_to_main
         self.setObjectName("loginRoot")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setWindowTitle("Masuk — Kasir Gorden")
+        self.setWindowTitle("Masuk — Kasir Gorden App")
         ico_path = resolve_asset_path("assets/app_logo.ico")
         if ico_path and os.path.exists(ico_path):
             self.setWindowIcon(QIcon(ico_path))
@@ -85,7 +85,7 @@ class LoginWindow(QWidget):
         title_col.setContentsMargins(0, 0, 0, 0)
         title_col.setSpacing(2)
 
-        title = QLabel(store_name or "Kasir Gorden")
+        title = QLabel(store_name or "Kasir Gorden App")
         title.setProperty("role", "pageTitle")
         subtitle = QLabel("Masuk ke akun kasir untuk melanjutkan.")
         subtitle.setProperty("role", "pageSubtitle")
@@ -141,7 +141,7 @@ class LoginWindow(QWidget):
         root_layout.addWidget(self.login_box, alignment=Qt.AlignmentFlag.AlignCenter)
         root_layout.addStretch()
 
-        footer = QLabel("Kasir Gorden · Aplikasi Desktop")
+        footer = QLabel("Kasir Gorden App")
         footer.setProperty("role", "muted")
         footer.setAlignment(Qt.AlignmentFlag.AlignCenter)
         root_layout.addWidget(footer)

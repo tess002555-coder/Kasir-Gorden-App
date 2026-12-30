@@ -56,7 +56,7 @@ class MainWindow(QWidget):
         self.logout_callback = logout_callback
         self.setObjectName("rootWindow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
-        self.setWindowTitle("Kasir Gorden")
+        self.setWindowTitle("Kasir Gorden App")
         self.setWindowIcon(get_app_icon())
         self.resize(1200, 780)
         self.setMinimumSize(980, 640)
@@ -90,7 +90,7 @@ class MainWindow(QWidget):
         brand_text.setContentsMargins(0, 0, 0, 0)
         brand_text.setSpacing(1)
 
-        lbl_app_name = QLabel("Kasir Gorden")
+        lbl_app_name = QLabel("Kasir Gorden App")
         lbl_app_name.setProperty("role", "brandTitle")
         self.lbl_store_sub = QLabel("Sistem Kasir")
         self.lbl_store_sub.setProperty("role", "brandSub")
