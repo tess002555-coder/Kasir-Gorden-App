@@ -2,6 +2,7 @@
 simulasi_foto.py
 ────────────────
 Halaman Simulasi Foto Pemasangan Gorden (Hybrid):
+  - Katalog visual grid 2-kolom dengan 4 tab kategori, pencarian, filter & urutkan
   - Editor offline drag/resize dengan foto barang dari Data Barang & template lipatan 3D
   - Opsional Render AI (Gemini API) jika API Key diisi di halaman Pengaturan
   - Simpan JPG/PNG siap kirim WA & tautkan ke pesanan di Riwayat Transaksi
@@ -10,7 +11,7 @@ Halaman Simulasi Foto Pemasangan Gorden (Hybrid):
 from datetime import datetime
 import os
 from PyQt6.QtCore import Qt, QThread, pyqtSignal
-from PyQt6.QtGui import QPixmap
+from PyQt6.QtGui import QAction, QActionGroup, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
     QColorDialog,
@@ -19,17 +20,16 @@ from PyQt6.QtWidgets import (
     QFileDialog,
     QFormLayout,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
-    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
+    QMenu,
     QMessageBox,
     QPushButton,
     QScrollArea,
     QSlider,
-    QTableWidget,
-    QTableWidgetItem,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -46,6 +46,16 @@ from utils.curtain_renderer import render_curtain_layer
 from utils.theme import repolish, theme_manager
 from views.photo_canvas import PhotoEditorCanvas, _pil_to_qpixmap
 
+CATEGORIES = ["Gorden", "Vitrase", "Batangan", "Aksesoris"]
+
+SORT_OPTIONS = [
+    ("Nama (A–Z)", "name_asc"),
+    ("Nama (Z–A)", "name_desc"),
+    ("Harga Termurah", "price_asc"),
+    ("Harga Termahal", "price_desc"),
+    ("Terbaru", "newest"),
+]
+
 NATURAL_SWATCHES = [
     ("Putih Tulang", "#F3F1EA"),
     ("Krem Linen", "#D8CEBE"),
@@ -54,6 +64,66 @@ NATURAL_SWATCHES = [
     ("Hijau Sage", "#6C8074"),
     ("Coklat Kayu", "#6E5A4B"),
 ]
+
+
+class _ProductCard(QFrame):
+    """Kartu kotak produk bergambar untuk katalog grid 2-kolom."""
+
+    clicked = pyqtSignal(dict)
+    double_clicked = pyqtSignal(dict)
+
+    def __init__(self, item_data: dict, thumbnail: QPixmap, parent=None):
+        super().__init__(parent)
+        self.item_data = item_data
+        self.setProperty("productCard", "true")
+        self.setProperty("selected", "false")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFixedHeight(158)
+
+        try:
+            harga_fmt = f"Rp {int(item_data['harga']):,}".replace(",", ".")
+        except (ValueError, TypeError):
+            harga_fmt = f"Rp {item_data['harga']}"
+        self.setToolTip(f"{item_data['nama']}\nKategori: {item_data['kategori']} · Harga: {harga_fmt}")
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 8, 8, 8)
+        lay.setSpacing(4)
+
+        lbl_img = QLabel()
+        lbl_img.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_img.setFixedHeight(78)
+        lbl_img.setPixmap(thumbnail)
+        lbl_img.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(lbl_img)
+
+        lbl_name = QLabel(item_data["nama"])
+        lbl_name.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_name.setWordWrap(True)
+        lbl_name.setStyleSheet("font-size: 11px; font-weight: 600;")
+        lbl_name.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(lbl_name)
+
+        lbl_price = QLabel(harga_fmt)
+        lbl_price.setProperty("role", "muted")
+        lbl_price.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lbl_price.setStyleSheet("font-size: 11px;")
+        lbl_price.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        lay.addWidget(lbl_price)
+
+    def set_selected(self, selected: bool) -> None:
+        self.setProperty("selected", "true" if selected else "false")
+        repolish(self)
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit(self.item_data)
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.double_clicked.emit(self.item_data)
+        super().mouseDoubleClickEvent(event)
 
 
 class _AIRenderWorker(QThread):
@@ -143,6 +213,11 @@ class SimulasiFotoWidget(QWidget):
         self._layer_uid_counter = 0
         self._barang_cache: list[tuple] = []
         self._thumb_cache: dict[tuple, QPixmap] = {}
+        self._product_cards: list[_ProductCard] = []
+        self._selected_barang: dict | None = None
+        self._active_category: str = "Gorden"
+        self._sort_mode: str = "name_asc"
+        self._only_with_photo: bool = False
         self._updating_controls = False
         self._ai_worker: _AIRenderWorker | None = None
 
@@ -234,7 +309,7 @@ class SimulasiFotoWidget(QWidget):
         # Kolom Kanan: Panel Kontrol Scrollable
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
-        right_scroll.setFixedWidth(348)
+        right_scroll.setFixedWidth(368)
 
         right_body = QWidget()
         right_lay = QVBoxLayout(right_body)
@@ -255,44 +330,62 @@ class SimulasiFotoWidget(QWidget):
             v.addWidget(sep)
             return card, v
 
-        # 1. Kartu Pasang dari Data Barang (Tabel Gambar + Nama)
+        # 1. Kartu Pasang dari Data Barang (Tab Kategori + Pencarian + Filter/Urutkan + Grid 2-Kolom)
         card_add, lay_add = _panel_card("Pasang dari Data Barang")
 
-        row_filter = QHBoxLayout()
-        row_filter.setSpacing(6)
-        self.combo_kat_sim = QComboBox()
-        self.combo_kat_sim.addItems(["Semua", "Gorden", "Vitrase", "Batangan", "Aksesoris"])
-        self.combo_kat_sim.setFixedWidth(104)
-        self.combo_kat_sim.currentTextChanged.connect(lambda _t: self._isi_tabel_barang())
+        # Baris 1: 4 tab kategori sejajar
+        row_cats = QHBoxLayout()
+        row_cats.setSpacing(6)
+        self._cat_buttons: dict[str, QPushButton] = {}
+        for kat in CATEGORIES:
+            btn_cat = QPushButton(kat)
+            btn_cat.setProperty("catTab", "true")
+            btn_cat.setProperty("active", "true" if kat == self._active_category else "false")
+            btn_cat.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn_cat.clicked.connect(lambda _c, k=kat: self.pilih_kategori_sim(k))
+            self._cat_buttons[kat] = btn_cat
+            row_cats.addWidget(btn_cat, 1)
+        lay_add.addLayout(row_cats)
+
+        # Baris 2: Pencarian + tombol Filter/Urutkan
+        row_search = QHBoxLayout()
+        row_search.setSpacing(6)
 
         self.input_cari_sim = QLineEdit()
-        self.input_cari_sim.setPlaceholderText("Cari barang...")
-        self.input_cari_sim.textChanged.connect(lambda _t: self._isi_tabel_barang())
+        self.input_cari_sim.setPlaceholderText("Pencarian...")
+        self.input_cari_sim.setMinimumHeight(34)
+        self.input_cari_sim.textChanged.connect(lambda _t: self._isi_grid_barang())
 
-        row_filter.addWidget(self.combo_kat_sim)
-        row_filter.addWidget(self.input_cari_sim, 1)
-        lay_add.addLayout(row_filter)
+        self.btn_filter_sort = QPushButton("Filter")
+        self.btn_filter_sort.setProperty("variant", "secondary")
+        self.btn_filter_sort.setProperty("compact", "true")
+        self.btn_filter_sort.setMinimumHeight(34)
+        self.btn_filter_sort.setMinimumWidth(72)
+        self.btn_filter_sort.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_filter_sort.clicked.connect(self._open_filter_sort_menu)
 
-        self.tabel_barang_sim = QTableWidget()
-        self.tabel_barang_sim.setColumnCount(2)
-        self.tabel_barang_sim.setHorizontalHeaderLabels(["Gambar", "Nama Barang"])
-        self.tabel_barang_sim.setAlternatingRowColors(True)
-        self.tabel_barang_sim.setShowGrid(False)
-        self.tabel_barang_sim.verticalHeader().setVisible(False)
-        self.tabel_barang_sim.verticalHeader().setDefaultSectionSize(52)
-        self.tabel_barang_sim.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
-        self.tabel_barang_sim.setColumnWidth(0, 62)
-        self.tabel_barang_sim.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
-        self.tabel_barang_sim.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self.tabel_barang_sim.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
-        self.tabel_barang_sim.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self.tabel_barang_sim.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.tabel_barang_sim.setMinimumHeight(196)
-        self.tabel_barang_sim.setMaximumHeight(248)
-        self.tabel_barang_sim.cellDoubleClicked.connect(lambda r, _c: self.pasang_barang_dari_baris(r))
-        lay_add.addWidget(self.tabel_barang_sim)
+        row_search.addWidget(self.input_cari_sim, 1)
+        row_search.addWidget(self.btn_filter_sort)
+        lay_add.addLayout(row_search)
 
-        lbl_tbl_hint = QLabel("Klik 2x pada barang untuk langsung memasang ke foto.")
+        # Area Grid 2-Kolom scrollable
+        self.scroll_grid = QScrollArea()
+        self.scroll_grid.setWidgetResizable(True)
+        self.scroll_grid.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroll_grid.setMinimumHeight(318)
+        self.scroll_grid.setMaximumHeight(350)
+
+        self.grid_container = QWidget()
+        self.grid_layout = QGridLayout(self.grid_container)
+        self.grid_layout.setContentsMargins(2, 2, 4, 2)
+        self.grid_layout.setHorizontalSpacing(10)
+        self.grid_layout.setVerticalSpacing(10)
+        self.grid_layout.setColumnStretch(0, 1)
+        self.grid_layout.setColumnStretch(1, 1)
+        self.scroll_grid.setWidget(self.grid_container)
+        lay_add.addWidget(self.scroll_grid)
+
+        lbl_tbl_hint = QLabel("Klik 2x kartu barang untuk langsung memasang ke foto.")
         lbl_tbl_hint.setProperty("role", "muted")
         lbl_tbl_hint.setWordWrap(True)
         lay_add.addWidget(lbl_tbl_hint)
@@ -437,6 +530,57 @@ class SimulasiFotoWidget(QWidget):
                 f"QPushButton:hover {{ border: 2px solid {t['accent']}; }}"
             )
 
+    def _refresh_filter_button_label(self) -> None:
+        is_custom = self._sort_mode != "name_asc" or self._only_with_photo
+        self.btn_filter_sort.setText("Filter •" if is_custom else "Filter")
+
+    def _open_filter_sort_menu(self) -> None:
+        menu = QMenu(self)
+        grp = QActionGroup(menu)
+        grp.setExclusive(True)
+
+        header = QAction("Urutkan", menu)
+        header.setEnabled(False)
+        menu.addAction(header)
+
+        for label, key in SORT_OPTIONS:
+            act = QAction(label, menu)
+            act.setCheckable(True)
+            act.setChecked(self._sort_mode == key)
+            act.triggered.connect(lambda _c, k=key: self.set_sort_mode(k))
+            grp.addAction(act)
+            menu.addAction(act)
+
+        menu.addSeparator()
+
+        act_photo = QAction("Hanya yang punya foto", menu)
+        act_photo.setCheckable(True)
+        act_photo.setChecked(self._only_with_photo)
+        act_photo.triggered.connect(lambda checked: self.set_only_with_photo(checked))
+        menu.addAction(act_photo)
+
+        pos = self.btn_filter_sort.mapToGlobal(self.btn_filter_sort.rect().bottomLeft())
+        menu.exec(pos)
+
+    def pilih_kategori_sim(self, kategori: str) -> None:
+        if kategori not in CATEGORIES:
+            return
+        self._active_category = kategori
+        for kat, btn in self._cat_buttons.items():
+            btn.setProperty("active", "true" if kat == kategori else "false")
+            repolish(btn)
+        self._isi_grid_barang()
+
+    def set_sort_mode(self, mode: str) -> None:
+        self._sort_mode = mode
+        self._refresh_filter_button_label()
+        self._isi_grid_barang()
+
+    def set_only_with_photo(self, flag: bool) -> None:
+        self._only_with_photo = bool(flag)
+        self._refresh_filter_button_label()
+        self._isi_grid_barang()
+
     def _switch_preview_mode(self, show_ai: bool) -> None:
         if show_ai and self.canvas.ai_pixmap is None:
             return
@@ -453,10 +597,10 @@ class SimulasiFotoWidget(QWidget):
             print(f"[Simulasi] Gagal memuat daftar barang: {e}")
             self._barang_cache = []
         self._thumb_cache.clear()
-        self._isi_tabel_barang()
+        self._isi_grid_barang()
 
     def _get_barang_thumbnail(self, kategori: str, foto_path: str) -> QPixmap:
-        """Membuat atau mengambil cache thumbnail 44x44 untuk baris tabel barang."""
+        """Membuat atau mengambil cache thumbnail 124x86 untuk kartu katalog."""
         kat_norm = (kategori or "Gorden").strip().capitalize()
         valid_foto = foto_path if (foto_path and os.path.exists(foto_path)) else ""
         key = (kat_norm, valid_foto)
@@ -464,19 +608,19 @@ class SimulasiFotoWidget(QWidget):
         if cached is not None:
             return cached
 
+        tw, th = 120, 76
         if valid_foto:
             pm = QPixmap(valid_foto)
             if not pm.isNull():
                 scaled = pm.scaled(
-                    44,
-                    44,
+                    tw,
+                    th,
                     Qt.AspectRatioMode.KeepAspectRatio,
                     Qt.TransformationMode.SmoothTransformation,
                 )
                 self._thumb_cache[key] = scaled
                 return scaled
 
-        # Fallback thumbnail prosedural agar setiap baris tetap punya pratinjau visual
         color_map = {
             "Gorden": "#6C8074",
             "Vitrase": "#E8E5DC",
@@ -484,71 +628,110 @@ class SimulasiFotoWidget(QWidget):
             "Aksesoris": "#6E5A4B",
         }
         if kat_norm == "Batangan":
-            pil_img = render_curtain_layer(44, 22, "Batangan", "", color_map["Batangan"], 4, 0.0, 1.0, False)
+            pil_img = render_curtain_layer(tw, 36, "Batangan", "", color_map["Batangan"], 4, 0.0, 1.0, True)
         elif kat_norm == "Vitrase":
-            pil_img = render_curtain_layer(44, 44, "Vitrase", "", color_map["Vitrase"], 6, 0.0, 0.85, False)
+            pil_img = render_curtain_layer(96, th, "Vitrase", "", color_map["Vitrase"], 6, 0.0, 0.90, True)
         elif kat_norm == "Aksesoris":
-            pil_img = render_curtain_layer(44, 30, "Aksesoris", "", color_map["Aksesoris"], 6, 0.0, 1.0, False)
+            pil_img = render_curtain_layer(108, 48, "Aksesoris", "", color_map["Aksesoris"], 6, 0.0, 1.0, True)
         else:
-            pil_img = render_curtain_layer(44, 44, "Gorden", "", color_map["Gorden"], 6, 0.25, 1.0, False)
+            pil_img = render_curtain_layer(102, th, "Gorden", "", color_map["Gorden"], 6, 0.28, 1.0, True)
 
         scaled = _pil_to_qpixmap(pil_img)
         self._thumb_cache[key] = scaled
         return scaled
 
-    def _isi_tabel_barang(self) -> None:
-        self.tabel_barang_sim.setRowCount(0)
-        kat_filter = (self.combo_kat_sim.currentText() or "Semua").strip().lower()
+    def _filtered_sorted_items(self) -> list[dict]:
+        kat_filter = self._active_category.lower()
         search = (self.input_cari_sim.text() or "").strip().lower()
 
-        row_idx = 0
+        items = []
         for bid, nama, kat, harga, foto_path in self._barang_cache:
             kat_str = str(kat or "").strip()
             nama_str = str(nama or "").strip()
-            if kat_filter != "semua" and kat_str.lower() != kat_filter:
+            foto_str = str(foto_path or "").strip()
+            has_valid_foto = bool(foto_str and os.path.exists(foto_str))
+
+            if kat_str.lower() != kat_filter:
                 continue
             if search and search not in nama_str.lower():
                 continue
-
-            self.tabel_barang_sim.insertRow(row_idx)
-            item_img = QTableWidgetItem()
-            item_img.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
-            self.tabel_barang_sim.setItem(row_idx, 0, item_img)
-
-            lbl_thumb = QLabel()
-            lbl_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl_thumb.setPixmap(self._get_barang_thumbnail(kat_str, foto_path or ""))
-            lbl_thumb.setStyleSheet("background: transparent; padding: 3px;")
-            self.tabel_barang_sim.setCellWidget(row_idx, 0, lbl_thumb)
+            if self._only_with_photo and not has_valid_foto:
+                continue
 
             try:
-                harga_fmt = f"Rp {int(harga):,}".replace(",", ".")
+                harga_int = int(harga)
             except (ValueError, TypeError):
-                harga_fmt = f"Rp {harga}"
+                harga_int = 0
 
-            item_nama = QTableWidgetItem(nama_str)
-            item_nama.setFlags(Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEnabled)
-            item_nama.setData(
-                Qt.ItemDataRole.UserRole,
-                {
-                    "id": bid,
-                    "nama": nama_str,
-                    "kategori": kat_str,
-                    "harga": harga,
-                    "foto_path": foto_path or "",
-                },
-            )
-            item_nama.setToolTip(f"{nama_str}\nKategori: {kat_str} · Harga: {harga_fmt}")
-            self.tabel_barang_sim.setItem(row_idx, 1, item_nama)
-            row_idx += 1
+            items.append({
+                "id": int(bid),
+                "nama": nama_str,
+                "kategori": kat_str,
+                "harga": harga_int,
+                "foto_path": foto_str if has_valid_foto else "",
+            })
 
-        if row_idx > 0:
-            self.tabel_barang_sim.selectRow(0)
+        if self._sort_mode == "name_desc":
+            items.sort(key=lambda d: d["nama"].lower(), reverse=True)
+        elif self._sort_mode == "price_asc":
+            items.sort(key=lambda d: (d["harga"], d["nama"].lower()))
+        elif self._sort_mode == "price_desc":
+            items.sort(key=lambda d: (-d["harga"], d["nama"].lower()))
+        elif self._sort_mode == "newest":
+            items.sort(key=lambda d: d["id"], reverse=True)
+        else:  # name_asc
+            items.sort(key=lambda d: d["nama"].lower())
 
-    def pasang_barang_dari_baris(self, row: int) -> None:
-        if row < 0 or row >= self.tabel_barang_sim.rowCount():
+        return items
+
+    def _isi_grid_barang(self) -> None:
+        while self.grid_layout.count():
+            item = self.grid_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.setParent(None)
+                widget.deleteLater()
+        self._product_cards.clear()
+        self._selected_barang = None
+
+        items = self._filtered_sorted_items()
+        if not items:
+            lbl_empty = QLabel("Tidak ada barang yang cocok.")
+            lbl_empty.setProperty("role", "muted")
+            lbl_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            lbl_empty.setMinimumHeight(140)
+            self.grid_layout.addWidget(lbl_empty, 0, 0, 1, 2)
             return
-        self.tabel_barang_sim.selectRow(row)
+
+        for idx, data in enumerate(items):
+            thumb = self._get_barang_thumbnail(data["kategori"], data["foto_path"])
+            card = _ProductCard(data, thumb)
+            card.clicked.connect(self._on_card_clicked)
+            card.double_clicked.connect(self._on_card_double_clicked)
+            self._product_cards.append(card)
+            self.grid_layout.addWidget(card, idx // 2, idx % 2)
+
+        # Spacer bawah agar kartu tetap menempel rapi ke atas bila hanya 1 baris
+        last_row = (len(items) - 1) // 2 + 1
+        self.grid_layout.setRowStretch(last_row, 1)
+
+        # Pilih kartu pertama otomatis
+        self.select_barang_index(0)
+
+    def select_barang_index(self, idx: int) -> None:
+        if not (0 <= idx < len(self._product_cards)):
+            return
+        self._selected_barang = self._product_cards[idx].item_data
+        for i, card in enumerate(self._product_cards):
+            card.set_selected(i == idx)
+
+    def _on_card_clicked(self, item_data: dict) -> None:
+        self._selected_barang = item_data
+        for card in self._product_cards:
+            card.set_selected(card.item_data["id"] == item_data["id"])
+
+    def _on_card_double_clicked(self, item_data: dict) -> None:
+        self._on_card_clicked(item_data)
         self.pasang_barang_ke_foto()
 
     def buka_foto_ruangan(self) -> None:
@@ -574,17 +757,9 @@ class SimulasiFotoWidget(QWidget):
         if self.canvas.room_image is None:
             QMessageBox.information(self, "Belum Ada Foto", "Buka foto ruangan klien terlebih dahulu.")
             return
-        row = self.tabel_barang_sim.currentRow()
-        if row < 0 and self.tabel_barang_sim.rowCount() > 0:
-            row = 0
-            self.tabel_barang_sim.selectRow(0)
-        if row < 0:
-            QMessageBox.information(self, "Pilih Barang", "Belum ada barang pada daftar ini.")
-            return
-        item_nama = self.tabel_barang_sim.item(row, 1)
-        item_data = item_nama.data(Qt.ItemDataRole.UserRole) if item_nama else None
+        item_data = self._selected_barang
         if not item_data:
-            QMessageBox.information(self, "Pilih Barang", "Pilih barang yang valid dari tabel.")
+            QMessageBox.information(self, "Pilih Barang", "Belum ada barang yang dipilih.")
             return
 
         kat = str(item_data["kategori"]).strip().capitalize()
@@ -636,7 +811,6 @@ class SimulasiFotoWidget(QWidget):
     def _rebuild_layer_list(self) -> None:
         self._updating_controls = True
         self.list_layers.clear()
-        # Urutan list dari atas (depan) ke bawah (belakang)
         for idx in range(len(self.canvas.layers) - 1, -1, -1):
             l = self.canvas.layers[idx]
             self.list_layers.addItem(f"{l['kategori']}: {l['nama']}")

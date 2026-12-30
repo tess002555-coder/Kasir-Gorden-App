@@ -384,6 +384,45 @@ def build_stylesheet(mode: str) -> str:
             font-size: 12px;
         }}
 
+        /* --- Category Tabs & Visual Product Cards (Simulasi Foto) --- */
+        QPushButton[catTab="true"] {{
+            background-color: {t["bg_subtle"]};
+            color: {t["text_secondary"]};
+            border: 1px solid {t["border"]};
+            border-radius: 6px;
+            padding: 6px 4px;
+            font-size: 12px;
+            font-weight: 500;
+        }}
+
+        QPushButton[catTab="true"]:hover {{
+            background-color: {t["bg_hover"]};
+            color: {t["text_primary"]};
+        }}
+
+        QPushButton[catTab="true"][active="true"] {{
+            background-color: {t["bg_active_nav"]};
+            color: {t["accent_soft_text"]};
+            border: 1.5px solid {t["accent"]};
+            font-weight: 600;
+        }}
+
+        QFrame[productCard="true"] {{
+            background-color: {t["bg_subtle"]};
+            border: 1px solid {t["border"]};
+            border-radius: 8px;
+        }}
+
+        QFrame[productCard="true"]:hover {{
+            background-color: {t["bg_hover"]};
+            border-color: {t["border_strong"]};
+        }}
+
+        QFrame[productCard="true"][selected="true"] {{
+            background-color: {t["bg_active_nav"]};
+            border: 2px solid {t["accent"]};
+        }}
+
         /* --- Inputs --- */
         QLineEdit, QTextEdit {{
             background-color: {t["bg_input"]};
