@@ -11,10 +11,54 @@ Mendukung:
   - Bayangan tepi halus untuk menyatu dengan foto ruangan
 """
 
+from collections import deque
 import math
 import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+
+
+def _remove_white_studio_bg(img: Image.Image, threshold: int = 232) -> Image.Image:
+    """Menghapus latar studio putih/abu sangat terang di tepi luar dengan flood-fill."""
+    rgba = img.convert("RGBA")
+    arr = np.array(rgba, dtype=np.uint8)
+    h, w, _ = arr.shape
+    rgb = arr[:, :, :3].astype(np.int16)
+    min_c = rgb.min(axis=2)
+    max_c = rgb.max(axis=2)
+    is_bg = (min_c >= threshold) & ((max_c - min_c) <= 22)
+
+    visited = np.zeros((h, w), dtype=bool)
+    q = deque()
+
+    def _push(y: int, x: int) -> None:
+        if not visited[y, x] and is_bg[y, x]:
+            visited[y, x] = True
+            q.append((y, x))
+
+    for x in range(w):
+        _push(0, x)
+        _push(h - 1, x)
+    for y in range(h):
+        _push(y, 0)
+        _push(y, w - 1)
+
+    while q:
+        cy, cx = q.popleft()
+        if cy > 0:
+            _push(cy - 1, cx)
+        if cy + 1 < h:
+            _push(cy + 1, cx)
+        if cx > 0:
+            _push(cy, cx - 1)
+        if cx + 1 < w:
+            _push(cy, cx + 1)
+
+    alpha = arr[:, :, 3].copy()
+    alpha[visited] = 0
+    alpha_img = Image.fromarray(alpha, mode="L").filter(ImageFilter.GaussianBlur(radius=0.8))
+    arr[:, :, 3] = np.array(alpha_img, dtype=np.uint8)
+    return Image.fromarray(arr, mode="RGBA")
 
 
 def hex_to_rgb(color_hex: str) -> tuple[int, int, int]:
@@ -202,6 +246,7 @@ def render_curtain_layer(
     split_open: float = 0.0,
     opacity: float = 0.96,
     has_shadow: bool = True,
+    nama: str = "",
 ) -> Image.Image:
     """Merender satu layer barang (Gorden, Vitrase, Batangan, Aksesoris) ke RGBA PIL.Image."""
     w = max(16, int(width_px))
@@ -220,8 +265,13 @@ def render_curtain_layer(
                     resized = src.convert("RGBA").resize((w, h), Image.Resampling.LANCZOS)
                     out = _apply_opacity(resized, op)
                     return _add_soft_shadow(out, 0, 4, 4, 0.25) if has_shadow else out
-                # Ambil warna rata-rata swatch bila bukan cutout
-                avg = np.array(src.convert("RGB").resize((8, 8))).mean(axis=(0, 1))
+                # Ambil warna rata-rata piksel produk (abaikan latar studio putih)
+                arr = np.array(src.convert("RGB").resize((64, 64)), dtype=np.float32)
+                fg_mask = arr.mean(axis=2) < 235
+                if np.any(fg_mask):
+                    avg = arr[fg_mask].mean(axis=0)
+                else:
+                    avg = arr.mean(axis=(0, 1))
                 color_hex = "#{:02x}{:02x}{:02x}".format(int(avg[0]), int(avg[1]), int(avg[2]))
             except Exception:
                 pass
@@ -231,10 +281,22 @@ def render_curtain_layer(
     if kat == "Aksesoris":
         if foto_path and os.path.exists(foto_path):
             try:
-                src = Image.open(foto_path).convert("RGBA")
-                src.thumbnail((w, h), Image.Resampling.LANCZOS)
+                src = Image.open(foto_path)
+                if _has_meaningful_alpha(src):
+                    rgba_acc = src.convert("RGBA")
+                else:
+                    rgba_acc = _remove_white_studio_bg(src)
+                bbox = rgba_acc.getbbox()
+                if bbox:
+                    pad = 6
+                    x1 = max(0, bbox[0] - pad)
+                    y1 = max(0, bbox[1] - pad)
+                    x2 = min(rgba_acc.width, bbox[2] + pad)
+                    y2 = min(rgba_acc.height, bbox[3] + pad)
+                    rgba_acc = rgba_acc.crop((x1, y1, x2, y2))
+                rgba_acc.thumbnail((w, h), Image.Resampling.LANCZOS)
                 canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-                canvas.alpha_composite(src, ((w - src.width) // 2, (h - src.height) // 2))
+                canvas.alpha_composite(rgba_acc, ((w - rgba_acc.width) // 2, (h - rgba_acc.height) // 2))
                 out = _apply_opacity(canvas, op)
                 return _add_soft_shadow(out, 2, 4, 5, 0.24) if has_shadow else out
             except Exception:
@@ -243,6 +305,40 @@ def render_curtain_layer(
         tex = _build_tiled_texture("", w, h, rgb)
         out = _render_draped_panel(w, h, tex, max(4, pleat_count), op, is_vitrase=False)
         return _add_soft_shadow(out, 2, 5, 6, 0.25) if has_shadow else out
+
+    # Kategori Gorden jenis Blind (Roller Blind, Zebra Blind, Vertical Blind)
+    nama_low = (nama or "").lower()
+    if kat == "Gorden" and "blind" in nama_low and foto_path and os.path.exists(foto_path):
+        try:
+            src_blind = Image.open(foto_path).convert("RGBA")
+            canvas = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+            if "vertical" in nama_low and split > 0.01:
+                panel_w = max(8, int(w * (1.0 - split) / 2.0))
+                half_sw = max(1, src_blind.width // 2)
+                left_b = src_blind.crop((0, 0, half_sw, src_blind.height)).resize((panel_w, h), Image.Resampling.LANCZOS)
+                right_b = src_blind.crop((half_sw, 0, src_blind.width, src_blind.height)).resize((panel_w, h), Image.Resampling.LANCZOS)
+                canvas.alpha_composite(left_b, (0, 0))
+                canvas.alpha_composite(right_b, (w - panel_w, 0))
+            else:
+                vis_h = max(16, int(h * (1.0 - split))) if split > 0.01 else h
+                resized_b = src_blind.resize((w, h), Image.Resampling.LANCZOS)
+                if vis_h < h:
+                    # Naikkan blind ke atas untuk roller/zebra blind
+                    resized_b = resized_b.crop((0, h - vis_h, w, h))
+                # Shading halus atas & bawah agar menyatu dengan ruangan
+                b_arr = np.array(resized_b, dtype=np.float32)
+                yy = np.linspace(0.0, 1.0, b_arr.shape[0], dtype=np.float32)
+                shade = np.ones(b_arr.shape[0], dtype=np.float32)
+                top_m = yy < 0.06
+                shade[top_m] = 0.90 + (yy[top_m] / 0.06) * 0.10
+                bot_m = yy > 0.94
+                shade[bot_m] = 1.0 - ((yy[bot_m] - 0.94) / 0.06) * 0.06
+                b_arr[:, :, :3] = np.clip(b_arr[:, :, :3] * shade[:, np.newaxis, np.newaxis], 0, 255)
+                canvas.alpha_composite(Image.fromarray(b_arr.astype(np.uint8), mode="RGBA"), (0, 0))
+            out = _apply_opacity(canvas, op)
+            return _add_soft_shadow(out, 2, 5, 7, 0.26) if has_shadow else out
+        except Exception:
+            pass
 
     # Kategori Gorden / Vitrase
     is_vitrase = kat == "Vitrase"
@@ -314,6 +410,7 @@ def compose_simulation(room_image: Image.Image, layers: list[dict]) -> Image.Ima
             split_open=float(layer.get("split_open", 0.0)),
             opacity=float(layer.get("opacity", 0.96)),
             has_shadow=bool(layer.get("has_shadow", True)),
+            nama=layer.get("nama", ""),
         )
         base.alpha_composite(rendered, (x, y))
 

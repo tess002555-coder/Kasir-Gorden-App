@@ -123,6 +123,7 @@ class PhotoEditorCanvas(QWidget):
             rw,
             rh,
             layer.get("kategori", "Gorden"),
+            layer.get("nama", ""),
             layer.get("foto_path", ""),
             layer.get("color_hex", "#7A8278"),
             int(layer.get("pleat_count", 8)),
@@ -143,6 +144,7 @@ class PhotoEditorCanvas(QWidget):
             split_open=float(layer.get("split_open", 0.0)),
             opacity=float(layer.get("opacity", 0.96)),
             has_shadow=bool(layer.get("has_shadow", True)),
+            nama=layer.get("nama", ""),
         )
         pm = _pil_to_qpixmap(pil_img)
         if len(self._layer_cache) > 64:

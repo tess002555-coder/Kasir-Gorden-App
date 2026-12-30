@@ -20,7 +20,7 @@ from PyQt6.QtWidgets import (
 )
 import pandas as pd
 from PIL import Image
-from database.db import get_connection
+from database.db import get_connection, resolve_asset_path
 
 
 class DataBarang(QWidget):
@@ -226,12 +226,14 @@ class DataBarang(QWidget):
         img.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
 
         if has_alpha:
-            dest = os.path.join(assets_dir, f"barang_{stamp}.png")
+            filename = f"barang_{stamp}.png"
+            dest = os.path.join(assets_dir, filename)
             img.convert("RGBA").save(dest, format="PNG", optimize=True)
         else:
-            dest = os.path.join(assets_dir, f"barang_{stamp}.jpg")
+            filename = f"barang_{stamp}.jpg"
+            dest = os.path.join(assets_dir, filename)
             img.convert("RGB").save(dest, format="JPEG", quality=88)
-        return dest
+        return f"assets/barang/{filename}"
 
     def _refresh_foto_ui(self):
         active_path = self.foto_path_temp or self.foto_path_existing
@@ -304,7 +306,8 @@ class DataBarang(QWidget):
                 item_kategori = QTableWidgetItem(kategori)
                 item_kategori.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
 
-                foto_valid = bool(foto_path and os.path.exists(foto_path))
+                foto_abs = resolve_asset_path(foto_path)
+                foto_valid = bool(foto_abs and os.path.exists(foto_abs))
                 item_foto = QTableWidgetItem("" if foto_valid else "-")
                 item_foto.setData(Qt.ItemDataRole.UserRole, foto_path or "")
                 item_foto.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -325,7 +328,7 @@ class DataBarang(QWidget):
                 self.tabel.setItem(row_idx, 3, item_harga)
 
                 if foto_valid:
-                    pm = QPixmap(foto_path)
+                    pm = QPixmap(foto_abs)
                     if not pm.isNull():
                         lbl_thumb = QLabel()
                         lbl_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)

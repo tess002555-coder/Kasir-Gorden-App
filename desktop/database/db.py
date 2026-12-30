@@ -10,6 +10,17 @@ def get_db_path() -> str:
     return os.path.join(base_dir, "database.db")
 
 
+def resolve_asset_path(raw_path: str) -> str:
+    """Mengubah path aset relatif (mis. 'assets/barang/x.jpg') menjadi path absolut yang valid."""
+    p = (raw_path or "").strip()
+    if not p:
+        return ""
+    if os.path.isabs(p):
+        return p
+    desktop_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.normpath(os.path.join(desktop_dir, p))
+
+
 def get_connection() -> sqlite3.Connection:
     """Membuka koneksi SQLite dengan foreign keys diaktifkan."""
     db_path = get_db_path()
@@ -416,7 +427,11 @@ def ambil_semua_barang_lengkap(kategori: str = "Semua") -> list[tuple]:
                 "FROM barang WHERE kategori = ? ORDER BY nama_barang",
                 (kategori,),
             )
-        return cursor.fetchall()
+        rows = cursor.fetchall()
+        return [
+            (r[0], r[1], r[2], r[3], resolve_asset_path(r[4]))
+            for r in rows
+        ]
     finally:
         conn.close()
 
