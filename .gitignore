@@ -16,5 +16,6 @@ Thumbs.db
 # Build & Runtime artifacts
 mobile/build/
 mobile/backups/
+desktop/database/ai_config.json
 *.log
 *.tmp

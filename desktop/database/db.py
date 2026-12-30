@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import sqlite3
@@ -420,9 +421,28 @@ def ambil_semua_barang_lengkap(kategori: str = "Semua") -> list[tuple]:
         conn.close()
 
 
+def _ai_config_path() -> str:
+    """Path file konfigurasi API key AI lokal (diabaikan oleh Git)."""
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base_dir, "ai_config.json")
+
+
 def ambil_ai_settings() -> dict:
-    """Mengambil konfigurasi Gemini AI opsional dari toko_settings."""
+    """Mengambil konfigurasi Gemini AI opsional (utamakan file lokal ai_config.json)."""
     default = {"api_key": "", "model": "gemini-2.5-flash-image"}
+    cfg_path = _ai_config_path()
+    if os.path.exists(cfg_path):
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            key = str(data.get("api_key", "") or "").strip()
+            model = str(data.get("model", "") or "gemini-2.5-flash-image").strip() or "gemini-2.5-flash-image"
+            if key:
+                return {"api_key": key, "model": model}
+            default["model"] = model
+        except Exception:
+            pass
+
     conn = get_connection()
     cursor = conn.cursor()
     try:
@@ -436,27 +456,34 @@ def ambil_ai_settings() -> dict:
             return default
         return {
             "api_key": (row[0] or "").strip(),
-            "model": (row[1] or "gemini-2.5-flash-image").strip() or "gemini-2.5-flash-image",
+            "model": (row[1] or default["model"]).strip() or "gemini-2.5-flash-image",
         }
     finally:
         conn.close()
 
 
 def simpan_ai_settings(api_key: str, model: str) -> None:
-    """Menyimpan konfigurasi Gemini AI tanpa menimpa profil toko atau tema."""
+    """Menyimpan konfigurasi Gemini AI ke ai_config.json (dan mengosongkan secret di DB)."""
+    key_clean = (api_key or "").strip()
     model_clean = (model or "").strip() or "gemini-2.5-flash-image"
+
+    cfg_path = _ai_config_path()
+    os.makedirs(os.path.dirname(cfg_path), exist_ok=True)
+    with open(cfg_path, "w", encoding="utf-8") as fh:
+        json.dump({"api_key": key_clean, "model": model_clean}, fh, indent=2)
+
     conn = get_connection()
     cursor = conn.cursor()
     try:
         cursor.execute(
             """
             INSERT INTO toko_settings (id, gemini_api_key, gemini_model)
-            VALUES (1, ?, ?)
+            VALUES (1, '', ?)
             ON CONFLICT(id) DO UPDATE SET
-                gemini_api_key = excluded.gemini_api_key,
+                gemini_api_key = '',
                 gemini_model = excluded.gemini_model
             """,
-            ((api_key or "").strip(), model_clean),
+            (model_clean,),
         )
         conn.commit()
     finally:

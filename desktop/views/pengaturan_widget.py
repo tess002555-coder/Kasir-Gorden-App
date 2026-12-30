@@ -1,6 +1,6 @@
 import os
 import shutil
-from PyQt6.QtCore import Qt, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, pyqtSignal
 from PyQt6.QtGui import QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -26,7 +26,21 @@ from database.db import (
     simpan_ai_settings,
     simpan_toko_settings,
 )
+from utils.ai_photo_service import test_ai_connection
 from utils.theme import repolish, theme_manager
+
+
+class _AITestWorker(QThread):
+    done = pyqtSignal(bool, str)
+
+    def __init__(self, api_key: str, model: str):
+        super().__init__()
+        self.api_key = api_key
+        self.model = model
+
+    def run(self):
+        ok, msg = test_ai_connection(self.api_key, self.model)
+        self.done.emit(ok, msg)
 
 
 class PengaturanWidget(QWidget):
@@ -38,6 +52,7 @@ class PengaturanWidget(QWidget):
         super().__init__()
         self.logo_path_temp = None
         self.logo_path_saved = ""
+        self._ai_test_worker: _AITestWorker | None = None
 
         outer_layout = QVBoxLayout(self)
         outer_layout.setContentsMargins(0, 0, 0, 0)
@@ -223,6 +238,20 @@ class PengaturanWidget(QWidget):
         form_ai.addRow(lbl_gk, self.input_gemini_key)
         form_ai.addRow(lbl_gm, self.input_gemini_model)
         lay_ai.addLayout(form_ai)
+
+        row_ai_test = QHBoxLayout()
+        self.btn_test_ai = QPushButton("Cek Koneksi AI")
+        self.btn_test_ai.setProperty("variant", "secondary")
+        self.btn_test_ai.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_test_ai.setMinimumHeight(34)
+        self.btn_test_ai.clicked.connect(self.proses_cek_koneksi_ai)
+        self.lbl_ai_test_status = QLabel("API Key disimpan lokal (tidak masuk ke Git).")
+        self.lbl_ai_test_status.setProperty("role", "muted")
+        self.lbl_ai_test_status.setWordWrap(True)
+        row_ai_test.addWidget(self.btn_test_ai)
+        row_ai_test.addSpacing(8)
+        row_ai_test.addWidget(self.lbl_ai_test_status, 1)
+        lay_ai.addLayout(row_ai_test)
         layout.addWidget(card_ai)
 
         # --- Kartu 5: Database ---
@@ -379,6 +408,26 @@ class PengaturanWidget(QWidget):
             )
         except Exception as e:
             QMessageBox.critical(self, "Error", f"Gagal menyimpan pengaturan: {str(e)}")
+
+    def proses_cek_koneksi_ai(self):
+        api_key = self.input_gemini_key.text().strip()
+        model = self.input_gemini_model.text().strip() or "gemini-2.5-flash-image"
+        if not api_key:
+            QMessageBox.information(self, "API Key Kosong", "Masukkan Gemini API Key terlebih dahulu.")
+            return
+        self.btn_test_ai.setEnabled(False)
+        self.lbl_ai_test_status.setText("Memeriksa koneksi & kuota Gemini AI...")
+        self._ai_test_worker = _AITestWorker(api_key, model)
+        self._ai_test_worker.done.connect(self._on_test_ai_done)
+        self._ai_test_worker.start()
+
+    def _on_test_ai_done(self, ok: bool, msg: str):
+        self.btn_test_ai.setEnabled(True)
+        self.lbl_ai_test_status.setText("Koneksi AI aktif." if ok else "Koneksi AI belum siap.")
+        if ok:
+            QMessageBox.information(self, "Cek Koneksi AI", msg)
+        else:
+            QMessageBox.warning(self, "Cek Koneksi AI", msg)
 
     def proses_backup(self):
         try:

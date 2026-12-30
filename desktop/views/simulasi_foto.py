@@ -8,9 +8,11 @@ Halaman Simulasi Foto Pemasangan Gorden (Hybrid):
   - Simpan JPG/PNG siap kirim WA & tautkan ke pesanan di Riwayat Transaksi
 """
 
+import copy
 from datetime import datetime
+import math
 import os
-from PyQt6.QtCore import Qt, QThread, pyqtSignal
+from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QActionGroup, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox,
@@ -42,7 +44,7 @@ from database.db import (
     simpan_foto_pesanan,
 )
 from utils.ai_photo_service import render_with_gemini_ai
-from utils.curtain_renderer import render_curtain_layer
+from utils.curtain_renderer import export_curtain_animation_gif, render_curtain_layer
 from utils.theme import repolish, theme_manager
 from views.photo_canvas import PhotoEditorCanvas, _pil_to_qpixmap
 
@@ -154,6 +156,28 @@ class _AIRenderWorker(QThread):
             self.failed.emit(str(ex))
 
 
+class _GifExportWorker(QThread):
+    finished_ok = pyqtSignal(str)
+    failed = pyqtSignal(str)
+
+    def __init__(self, room_img, layers_copy, dest_path):
+        super().__init__()
+        self.room_img = room_img
+        self.layers_copy = layers_copy
+        self.dest_path = dest_path
+
+    def run(self):
+        try:
+            out = export_curtain_animation_gif(
+                room_image=self.room_img,
+                layers=self.layers_copy,
+                dest_path=self.dest_path,
+            )
+            self.finished_ok.emit(out)
+        except Exception as ex:
+            self.failed.emit(str(ex))
+
+
 class _TautkanPesananDialog(QDialog):
     """Dialog memilih pesanan untuk menautkan gambar simulasi."""
 
@@ -220,6 +244,16 @@ class SimulasiFotoWidget(QWidget):
         self._only_with_photo: bool = False
         self._updating_controls = False
         self._ai_worker: _AIRenderWorker | None = None
+        self._gif_worker: _GifExportWorker | None = None
+
+        # State animasi buka-tutup gorden real-time
+        self._anim_timer = QTimer(self)
+        self._anim_timer.setInterval(45)
+        self._anim_timer.timeout.connect(self._on_anim_tick)
+        self._anim_step = 0
+        self._anim_cycle_steps = 44  # ~2 detik per siklus buka -> tutup
+        self._anim_single_cycle = False
+        self._anim_snapshot: list[tuple[int, float, int]] = []
 
         root = QVBoxLayout(self)
         root.setContentsMargins(28, 22, 28, 20)
@@ -295,14 +329,28 @@ class SimulasiFotoWidget(QWidget):
             b.clicked.connect(lambda _c, flag=is_ai: self._switch_preview_mode(flag))
             seg_lay.addWidget(b)
 
-        self.lbl_canvas_hint = QLabel("Geser untuk pindah, tarik tepi untuk ubah ukuran.")
-        self.lbl_canvas_hint.setProperty("role", "muted")
-        self.lbl_canvas_hint.setWordWrap(True)
+        self.btn_animasi = QPushButton("Animasi Buka / Tutup")
+        self.btn_animasi.setProperty("variant", "secondary")
+        self.btn_animasi.setProperty("compact", "true")
+        self.btn_animasi.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_animasi.clicked.connect(self.toggle_animasi_gorden)
+
+        self.btn_simpan_gif = QPushButton("Simpan GIF")
+        self.btn_simpan_gif.setProperty("variant", "secondary")
+        self.btn_simpan_gif.setProperty("compact", "true")
+        self.btn_simpan_gif.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_simpan_gif.clicked.connect(self.simpan_animasi_gif)
 
         view_bar.addWidget(self.seg_view)
-        view_bar.addSpacing(8)
-        view_bar.addWidget(self.lbl_canvas_hint, 1)
+        view_bar.addStretch()
+        view_bar.addWidget(self.btn_animasi)
+        view_bar.addWidget(self.btn_simpan_gif)
         left_lay.addLayout(view_bar)
+
+        self.lbl_canvas_hint = QLabel("Geser untuk pindah, tarik tepi untuk ubah ukuran. Animasi buka-tutup otomatis diputar setelah simpan.")
+        self.lbl_canvas_hint.setProperty("role", "muted")
+        self.lbl_canvas_hint.setWordWrap(True)
+        left_lay.addWidget(self.lbl_canvas_hint)
 
         body_row.addWidget(left_card, 1)
 
@@ -927,10 +975,124 @@ class SimulasiFotoWidget(QWidget):
         self._sync_layer_controls_enabled()
         self.canvas.update()
 
+    def _has_gorden_layer(self) -> bool:
+        return any(str(l.get("kategori", "")).strip().capitalize() == "Gorden" for l in self.canvas.layers)
+
+    def toggle_animasi_gorden(self) -> None:
+        if self._anim_timer.isActive():
+            self.hentikan_animasi_gorden()
+        else:
+            self.mulai_animasi_gorden(single_cycle=False)
+
+    def mulai_animasi_gorden(self, single_cycle: bool = False) -> bool:
+        if self.canvas.room_image is None or not self._has_gorden_layer():
+            if not single_cycle:
+                QMessageBox.information(
+                    self,
+                    "Belum Ada Layer Gorden",
+                    "Buka foto ruangan dan pasang minimal 1 layer kategori Gorden terlebih dahulu.",
+                )
+            return False
+
+        self.hentikan_animasi_gorden(restore=True)
+        self._switch_preview_mode(False)
+        self._anim_snapshot = [
+            (idx, float(l.get("split_open", 0.0)), int(l.get("pleat_count", 8)))
+            for idx, l in enumerate(self.canvas.layers)
+            if str(l.get("kategori", "")).strip().capitalize() == "Gorden"
+        ]
+        self._anim_step = 0
+        self._anim_single_cycle = bool(single_cycle)
+        self.canvas.is_animating = True
+        self.btn_animasi.setText("Hentikan Animasi")
+        self._on_anim_tick()
+        self._anim_timer.start()
+        return True
+
+    def hentikan_animasi_gorden(self, restore: bool = True) -> None:
+        was_active = self._anim_timer.isActive() or self.canvas.is_animating
+        self._anim_timer.stop()
+        if restore and self._anim_snapshot:
+            for idx, orig_split, orig_pleat in self._anim_snapshot:
+                if 0 <= idx < len(self.canvas.layers):
+                    self.canvas.layers[idx]["split_open"] = orig_split
+                    self.canvas.layers[idx]["pleat_count"] = orig_pleat
+            self._anim_snapshot = []
+        self.canvas.is_animating = False
+        self.btn_animasi.setText("Animasi Buka / Tutup")
+        if was_active:
+            self._sync_layer_controls_enabled()
+            self.canvas.update()
+
+    def _on_anim_tick(self) -> None:
+        if not self._anim_snapshot:
+            self.hentikan_animasi_gorden(restore=False)
+            return
+        total = max(12, self._anim_cycle_steps)
+        if self._anim_single_cycle and self._anim_step > total:
+            self.hentikan_animasi_gorden(restore=True)
+            return
+
+        phase = (self._anim_step % total) / float(total) * 2.0 * math.pi
+        ease = 0.5 - 0.5 * math.cos(phase)
+        split_val = round(0.68 * ease, 2)
+
+        for idx, _orig_split, orig_pleat in self._anim_snapshot:
+            if 0 <= idx < len(self.canvas.layers):
+                self.canvas.layers[idx]["split_open"] = split_val
+                self.canvas.layers[idx]["pleat_count"] = max(4, int(round(orig_pleat + ease * 3)))
+
+        self._anim_step += 1
+        self.canvas.update()
+
+    def simpan_animasi_gif(self) -> None:
+        if self.canvas.room_image is None or not self._has_gorden_layer():
+            QMessageBox.information(
+                self,
+                "Belum Ada Layer Gorden",
+                "Buka foto ruangan dan pasang minimal 1 layer kategori Gorden terlebih dahulu.",
+            )
+            return
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Simpan Animasi Buka-Tutup Gorden (GIF)",
+            f"animasi_gorden_{datetime.now().strftime('%Y%m%d_%H%M%S')}.gif",
+            "GIF Animation (*.gif)",
+        )
+        if not file_path:
+            return
+        if not file_path.lower().endswith(".gif"):
+            file_path += ".gif"
+
+        self.hentikan_animasi_gorden(restore=True)
+        self.btn_simpan_gif.setEnabled(False)
+        self.btn_simpan_gif.setText("Membuat GIF...")
+
+        self._gif_worker = _GifExportWorker(
+            room_img=self.canvas.room_image.copy(),
+            layers_copy=copy.deepcopy(self.canvas.layers),
+            dest_path=file_path,
+        )
+        self._gif_worker.finished_ok.connect(self._on_gif_saved)
+        self._gif_worker.failed.connect(self._on_gif_failed)
+        self._gif_worker.start()
+
+    def _on_gif_saved(self, out_path: str) -> None:
+        self.btn_simpan_gif.setEnabled(True)
+        self.btn_simpan_gif.setText("Simpan GIF")
+        QMessageBox.information(self, "GIF Tersimpan", f"Animasi buka-tutup gorden berhasil disimpan:\n{out_path}")
+        self.mulai_animasi_gorden(single_cycle=True)
+
+    def _on_gif_failed(self, err_msg: str) -> None:
+        self.btn_simpan_gif.setEnabled(True)
+        self.btn_simpan_gif.setText("Simpan GIF")
+        QMessageBox.warning(self, "Gagal Menyimpan GIF", err_msg)
+
     def simpan_gambar(self) -> None:
         if self.canvas.room_image is None:
             QMessageBox.information(self, "Belum Ada Foto", "Buka foto ruangan terlebih dahulu.")
             return
+        self.hentikan_animasi_gorden(restore=True)
         file_path, _ = QFileDialog.getSaveFileName(
             self,
             "Simpan Hasil Simulasi Foto",
@@ -946,6 +1108,8 @@ class SimulasiFotoWidget(QWidget):
             else:
                 img.save(file_path, format="JPEG", quality=92)
             QMessageBox.information(self, "Tersimpan", f"Gambar simulasi berhasil disimpan:\n{file_path}")
+            if self._has_gorden_layer():
+                self.mulai_animasi_gorden(single_cycle=True)
         except Exception as e:
             QMessageBox.critical(self, "Gagal Menyimpan", f"Tidak dapat menyimpan gambar:\n{e}")
 
@@ -961,6 +1125,7 @@ class SimulasiFotoWidget(QWidget):
         if not pesanan_rows:
             QMessageBox.information(self, "Belum Ada Pesanan", "Buat pesanan terlebih dahulu di menu Pesanan Baru.")
             return
+        self.hentikan_animasi_gorden(restore=True)
         dlg = _TautkanPesananDialog(pesanan_rows, parent=self)
         if dlg.exec() != QDialog.DialogCode.Accepted:
             return
@@ -979,6 +1144,8 @@ class SimulasiFotoWidget(QWidget):
                 "Berhasil Ditautkan",
                 f"Gambar simulasi tersimpan dan ditautkan ke pesanan #{id_pesanan}.",
             )
+            if self._has_gorden_layer():
+                self.mulai_animasi_gorden(single_cycle=True)
         except Exception as e:
             QMessageBox.critical(self, "Gagal Menautkan", f"Tidak dapat menautkan foto ke pesanan:\n{e}")
 
@@ -1034,6 +1201,7 @@ class SimulasiFotoWidget(QWidget):
         QMessageBox.warning(self, "Render AI Gagal", err_msg)
 
     def closeEvent(self, event):
+        self._anim_timer.stop()
         try:
             theme_manager.theme_changed.disconnect(self._refresh_swatch_styles)
         except TypeError:

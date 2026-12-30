@@ -11,6 +11,7 @@ Mendukung:
   - Bayangan tepi halus untuk menyatu dengan foto ruangan
 """
 
+import math
 import os
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
@@ -317,3 +318,57 @@ def compose_simulation(room_image: Image.Image, layers: list[dict]) -> Image.Ima
         base.alpha_composite(rendered, (x, y))
 
     return base.convert("RGB")
+
+
+def export_curtain_animation_gif(
+    room_image: Image.Image,
+    layers: list[dict],
+    dest_path: str,
+    max_size: int = 720,
+    num_frames: int = 24,
+    frame_ms: int = 70,
+) -> str:
+    """Mengekspor animasi buka-tutup gorden (1 siklus penuh) menjadi file GIF siap kirim WA."""
+    import copy
+
+    base = room_image.convert("RGB").copy()
+    base.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+
+    total = max(12, int(num_frames))
+    frames: list[Image.Image] = []
+    durations: list[int] = []
+
+    for i in range(total):
+        phase = (i / float(total)) * 2.0 * math.pi
+        # Kurva easing halus: 0.0 (tertutup) -> 1.0 (terbuka penuh) -> 0.0 (tertutup)
+        ease = 0.5 - 0.5 * math.cos(phase)
+        split_val = round(0.68 * ease, 3)
+
+        frame_layers = copy.deepcopy(layers)
+        for lyr in frame_layers:
+            if str(lyr.get("kategori", "")).strip().capitalize() == "Gorden":
+                orig_pleat = int(lyr.get("pleat_count", 8))
+                lyr["split_open"] = split_val
+                # Sedikit memadatkan lipatan kain saat gorden ditarik terbuka
+                lyr["pleat_count"] = max(4, int(round(orig_pleat + ease * 3)))
+
+        comp = compose_simulation(base, frame_layers)
+        frames.append(comp.convert("P", palette=Image.Palette.ADAPTIVE, colors=128))
+
+        # Beri jeda sedikit di posisi tertutup awal dan terbuka penuh
+        if i == 0 or i == total // 2:
+            durations.append(frame_ms * 5)
+        else:
+            durations.append(frame_ms)
+
+    os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
+    frames[0].save(
+        dest_path,
+        format="GIF",
+        save_all=True,
+        append_images=frames[1:],
+        duration=durations,
+        loop=0,
+        optimize=True,
+    )
+    return dest_path

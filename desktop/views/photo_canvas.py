@@ -43,6 +43,7 @@ class PhotoEditorCanvas(QWidget):
 
         self.layers: list[dict] = []
         self.selected_index: int = -1
+        self.is_animating: bool = False
         self._layer_cache: dict[tuple, QPixmap] = {}
 
         # State drag/resize
@@ -182,8 +183,8 @@ class PhotoEditorCanvas(QWidget):
                 painter.drawPixmap(lr.toRect(), pm)
             painter.restore()
 
-            # Gambar frame seleksi & handle pada layer aktif
-            if 0 <= self.selected_index < len(self.layers):
+            # Gambar frame seleksi & handle pada layer aktif (disembunyikan saat animasi)
+            if not self.is_animating and 0 <= self.selected_index < len(self.layers):
                 sel_rect = self._layer_rect_px(self.layers[self.selected_index], self._img_rect)
                 accent_color = QColor(t["accent"])
                 pen = QPen(accent_color, 1.5, Qt.PenStyle.DashLine)
@@ -219,7 +220,12 @@ class PhotoEditorCanvas(QWidget):
         return Qt.CursorShape.ArrowCursor
 
     def mousePressEvent(self, event):
-        if event.button() != Qt.MouseButton.LeftButton or self.show_ai_result or self.room_pixmap is None:
+        if (
+            event.button() != Qt.MouseButton.LeftButton
+            or self.show_ai_result
+            or self.is_animating
+            or self.room_pixmap is None
+        ):
             return
         pos = event.position()
         self._img_rect = self._compute_image_rect()
