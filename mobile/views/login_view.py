@@ -1,49 +1,37 @@
 """
 views/login_view.py
 ───────────────────
-Halaman Login — Material Design 3 Premium (Flet 0.86+)
+Halaman Login Pine-and-Stone (Terang & Gelap) — Kasir Gorden Mobile (Flet 0.86+)
 """
 
 import asyncio
 import threading
 import flet as ft
 from controllers.auth_controller import AuthController
-
-# ─── Palet Warna MD3 ───────────────────────────────────────────────────────────
-PRIMARY        = "#1A6EBD"
-PRIMARY_DARK   = "#0D4A8A"
-ON_SURFACE     = "#1C1B1F"
-OUTLINE        = "#79747E"
-ERROR_COLOR    = "#B3261E"
-SUCCESS_COLOR  = "#2E7D32"
-BG_TOP         = "#0D1B2A"
-BG_BOTTOM      = "#1E3A5F"
-CARD_BG        = "#FFFFFFEE"
-TEXT_SECONDARY = "#49454F"
+from database.db import ambil_toko_settings
+from utils.theme import get_tokens, is_dark, toggle_theme
 
 
 def login_view(page: ft.Page) -> ft.View:
     """Membuat dan mengembalikan objek ft.View halaman Login."""
-
+    t = get_tokens(page)
+    dark = is_dark(page)
     is_loading = False
 
+    store_name = ""
+    try:
+        store_name = ambil_toko_settings().get("nama_toko", "").strip()
+    except Exception:
+        pass
+
     def show_snack(message: str, success: bool = True) -> None:
-        snack = ft.SnackBar(
-            content=ft.Row(
-                controls=[
-                    ft.Icon(
-                        icon=ft.Icons.CHECK_CIRCLE if success else ft.Icons.ERROR,
-                        color=ft.Colors.WHITE,
-                        size=20,
-                    ),
-                    ft.Text(message, color=ft.Colors.WHITE, size=14),
-                ],
-                spacing=10,
-            ),
-            bgcolor=SUCCESS_COLOR if success else ERROR_COLOR,
-            duration=3000,
+        page.show_dialog(
+            ft.SnackBar(
+                content=ft.Text(message, color=ft.Colors.WHITE, size=14),
+                bgcolor=t["success"] if success else t["danger"],
+                duration=2800,
+            )
         )
-        page.show_dialog(snack)
 
     def set_loading(loading: bool) -> None:
         nonlocal is_loading
@@ -55,19 +43,13 @@ def login_view(page: ft.Page) -> ft.View:
             ft.Row(
                 controls=[
                     ft.ProgressRing(width=18, height=18, stroke_width=2, color=ft.Colors.WHITE),
-                    ft.Text("Memverifikasi...", color=ft.Colors.WHITE, size=15, weight=ft.FontWeight.W_600),
+                    ft.Text("Memverifikasi...", color=ft.Colors.WHITE, size=14, weight=ft.FontWeight.W_600),
                 ],
                 alignment=ft.MainAxisAlignment.CENTER,
                 spacing=10,
             )
             if loading
-            else ft.Text(
-                "MASUK",
-                color=ft.Colors.WHITE,
-                size=15,
-                weight=ft.FontWeight.W_700,
-                style=ft.TextStyle(letter_spacing=1.5),
-            )
+            else ft.Text("Masuk", color=ft.Colors.WHITE, size=14, weight=ft.FontWeight.W_600)
         )
         page.update()
 
@@ -75,19 +57,15 @@ def login_view(page: ft.Page) -> ft.View:
         valid = True
         if not txt_username.value or not txt_username.value.strip():
             txt_username.error = "Username tidak boleh kosong"
-            txt_username.border_color = ERROR_COLOR
             valid = False
         else:
             txt_username.error = None
-            txt_username.border_color = None
 
         if not txt_password.value or not txt_password.value.strip():
             txt_password.error = "Password tidak boleh kosong"
-            txt_password.border_color = ERROR_COLOR
             valid = False
         else:
             txt_password.error = None
-            txt_password.border_color = None
 
         page.update()
         return valid
@@ -104,225 +82,200 @@ def login_view(page: ft.Page) -> ft.View:
 
     async def _navigate_after_login() -> None:
         set_loading(False)
-        show_snack("Login Berhasil! Selamat datang 👋", success=True)
-        await asyncio.sleep(0.8)
+        show_snack("Login berhasil.", success=True)
+        await asyncio.sleep(0.35)
         await page.push_route("/dashboard")
 
     async def _show_login_error(message: str) -> None:
         set_loading(False)
-        lbl_error.value = f"⚠ {message}"
+        lbl_error.value = message
         lbl_error.visible = True
-        show_snack(message, success=False)
         page.update()
 
     def btn_login_click(e) -> None:
         if is_loading:
             return
-
         lbl_error.visible = False
         lbl_error.value = ""
         page.update()
-
         if not validate_fields():
             return
-
-        username = txt_username.value.strip()
-        password = txt_password.value.strip()
         set_loading(True)
         threading.Thread(
             target=_do_login_thread,
-            args=(username, password),
+            args=(txt_username.value.strip(), txt_password.value.strip()),
             daemon=True,
         ).start()
 
     def _clear_field_error(field: ft.TextField) -> None:
         if field.error:
             field.error = None
-            field.border_color = None
             page.update()
 
-    logo_section = ft.Column(
+    header_row = ft.Row(
         controls=[
-            ft.Container(
-                content=ft.Icon(ft.Icons.STOREFRONT, size=52, color=ft.Colors.WHITE),
-                width=90,
-                height=90,
-                border_radius=25,
-                gradient=ft.LinearGradient(
-                    begin=ft.Alignment.TOP_LEFT,
-                    end=ft.Alignment.BOTTOM_RIGHT,
-                    colors=[PRIMARY, PRIMARY_DARK],
-                ),
-                alignment=ft.Alignment.CENTER,
-                shadow=ft.BoxShadow(
-                    blur_radius=20,
-                    color=ft.Colors.with_opacity(0.35, PRIMARY),
-                    offset=ft.Offset(0, 8),
-                ),
+            ft.Image(
+                src="app_logo.png",
+                width=52,
+                height=52,
+                fit=ft.BoxFit.CONTAIN,
+                border_radius=12,
             ),
-            ft.Text(
-                "KASIR GORDEN",
-                size=26,
-                weight=ft.FontWeight.W_800,
-                color=ON_SURFACE,
-                style=ft.TextStyle(letter_spacing=1.5),
-            ),
-            ft.Text(
-                "Sistem Manajemen Toko Gorden",
-                size=13,
-                color=TEXT_SECONDARY,
-                style=ft.TextStyle(letter_spacing=0.3),
+            ft.Column(
+                controls=[
+                    ft.Text(
+                        store_name or "Kasir Gorden",
+                        size=20,
+                        weight=ft.FontWeight.W_700,
+                        color=t["text"],
+                    ),
+                    ft.Text(
+                        "Masuk ke akun kasir untuk melanjutkan.",
+                        size=12,
+                        color=t["text_secondary"],
+                    ),
+                ],
+                spacing=2,
+                expand=True,
             ),
         ],
-        horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-        spacing=8,
+        spacing=14,
+        vertical_alignment=ft.CrossAxisAlignment.CENTER,
     )
 
     txt_username = ft.TextField(
         label="Username",
-        hint_text="Masukkan username Anda",
-        prefix_icon=ft.Icons.PERSON_OUTLINE_ROUNDED,
-        border_radius=14,
-        border_color=OUTLINE,
-        focused_border_color=PRIMARY,
-        focused_border_width=2,
+        hint_text="Masukkan username",
+        border_radius=10,
+        border_color=t["border_strong"],
+        focused_border_color=t["accent"],
+        focused_border_width=1.5,
         filled=True,
-        fill_color=ft.Colors.with_opacity(0.05, PRIMARY),
-        label_style=ft.TextStyle(color=TEXT_SECONDARY),
-        text_style=ft.TextStyle(color=ON_SURFACE, size=15),
-        cursor_color=PRIMARY,
-        autofocus=True,
+        fill_color=t["bg_input"],
+        label_style=ft.TextStyle(color=t["text_secondary"], size=13),
+        text_style=ft.TextStyle(color=t["text"], size=14),
+        hint_style=ft.TextStyle(color=t["text_muted"], size=13),
+        cursor_color=t["accent"],
         on_change=lambda e: _clear_field_error(txt_username),
     )
 
     txt_password = ft.TextField(
         label="Password",
-        hint_text="Masukkan password Anda",
-        prefix_icon=ft.Icons.LOCK_OUTLINE_ROUNDED,
+        hint_text="Masukkan password",
         password=True,
         can_reveal_password=True,
-        border_radius=14,
-        border_color=OUTLINE,
-        focused_border_color=PRIMARY,
-        focused_border_width=2,
+        border_radius=10,
+        border_color=t["border_strong"],
+        focused_border_color=t["accent"],
+        focused_border_width=1.5,
         filled=True,
-        fill_color=ft.Colors.with_opacity(0.05, PRIMARY),
-        label_style=ft.TextStyle(color=TEXT_SECONDARY),
-        text_style=ft.TextStyle(color=ON_SURFACE, size=15),
-        cursor_color=PRIMARY,
+        fill_color=t["bg_input"],
+        label_style=ft.TextStyle(color=t["text_secondary"], size=13),
+        text_style=ft.TextStyle(color=t["text"], size=14),
+        hint_style=ft.TextStyle(color=t["text_muted"], size=13),
+        cursor_color=t["accent"],
         on_submit=btn_login_click,
         on_change=lambda e: _clear_field_error(txt_password),
     )
 
     lbl_error = ft.Text(
         value="",
-        color=ERROR_COLOR,
-        size=13,
+        color=t["danger"],
+        size=12,
         weight=ft.FontWeight.W_500,
         visible=False,
         text_align=ft.TextAlign.CENTER,
     )
 
     btn_login = ft.ElevatedButton(
-        content=ft.Text(
-            "MASUK",
-            color=ft.Colors.WHITE,
-            size=15,
-            weight=ft.FontWeight.W_700,
-            style=ft.TextStyle(letter_spacing=1.5),
-        ),
+        content=ft.Text("Masuk", color=ft.Colors.WHITE, size=14, weight=ft.FontWeight.W_600),
         style=ft.ButtonStyle(
             bgcolor={
-                ft.ControlState.DEFAULT: PRIMARY,
-                ft.ControlState.HOVERED: PRIMARY_DARK,
-                ft.ControlState.DISABLED: ft.Colors.GREY_400,
+                ft.ControlState.DEFAULT: t["accent"],
+                ft.ControlState.HOVERED: t["accent_hover"],
+                ft.ControlState.DISABLED: t["border_strong"],
             },
-            shape=ft.RoundedRectangleBorder(radius=14),
-            elevation={ft.ControlState.DEFAULT: 4, ft.ControlState.HOVERED: 8},
-            shadow_color=ft.Colors.with_opacity(0.3, PRIMARY),
-            animation_duration=200,
-            padding=ft.Padding.symmetric(vertical=18),
+            shape=ft.RoundedRectangleBorder(radius=10),
+            elevation=0,
+            padding=ft.Padding.symmetric(vertical=15),
         ),
-        width=320,
+        expand=True,
         on_click=btn_login_click,
-    )
-
-    footer = ft.Text(
-        "v1.0.0 · KasirGorden Mobile",
-        size=11,
-        color=ft.Colors.with_opacity(0.5, TEXT_SECONDARY),
-        text_align=ft.TextAlign.CENTER,
     )
 
     form_card = ft.Container(
         content=ft.Column(
             controls=[
-                logo_section,
-                ft.Divider(height=24, color=ft.Colors.TRANSPARENT),
-                ft.Text("Masuk ke Akun Anda", size=18, weight=ft.FontWeight.W_600, color=ON_SURFACE),
-                ft.Text("Gunakan kredensial yang telah terdaftar", size=12, color=TEXT_SECONDARY),
-                ft.Divider(height=8, color=ft.Colors.TRANSPARENT),
+                header_row,
+                ft.Divider(height=20, thickness=1, color=t["border"]),
                 txt_username,
                 txt_password,
                 lbl_error,
-                ft.Divider(height=4, color=ft.Colors.TRANSPARENT),
-                btn_login,
-                ft.Divider(height=16, color=ft.Colors.TRANSPARENT),
-                ft.Divider(thickness=0.5, color=ft.Colors.with_opacity(0.15, OUTLINE)),
-                ft.Divider(height=4, color=ft.Colors.TRANSPARENT),
-                footer,
+                ft.Container(height=4),
+                ft.Row(controls=[btn_login]),
             ],
-            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-            spacing=10,
+            spacing=12,
         ),
-        bgcolor=CARD_BG,
-        border_radius=24,
-        padding=ft.Padding.symmetric(horizontal=28, vertical=32),
-        shadow=ft.BoxShadow(
-            spread_radius=0,
-            blur_radius=40,
-            color=ft.Colors.with_opacity(0.25, ft.Colors.BLACK),
-            offset=ft.Offset(0, 10),
-        ),
-        width=min(page.window.width - 40 if page.window.width else 360, 380),
+        bgcolor=t["bg_surface"],
+        border=ft.Border.all(1, t["border"]),
+        border_radius=16,
+        padding=ft.Padding.symmetric(horizontal=24, vertical=28),
+        width=min((page.window.width - 40) if page.window.width else 350, 380),
     )
 
-    blob_top_right = ft.Container(
-        width=200,
-        height=200,
-        border_radius=100,
-        bgcolor=ft.Colors.with_opacity(0.12, PRIMARY),
+    top_bar = ft.Row(
+        controls=[
+            ft.TextButton(
+                content=ft.Row(
+                    controls=[
+                        ft.Icon(
+                            ft.Icons.LIGHT_MODE_OUTLINED if dark else ft.Icons.DARK_MODE_OUTLINED,
+                            size=16,
+                            color=t["text_secondary"],
+                        ),
+                        ft.Text(
+                            "Mode Terang" if dark else "Mode Gelap",
+                            size=12,
+                            color=t["text_secondary"],
+                            weight=ft.FontWeight.W_500,
+                        ),
+                    ],
+                    spacing=6,
+                ),
+                on_click=lambda e: toggle_theme(page),
+            )
+        ],
+        alignment=ft.MainAxisAlignment.END,
     )
 
-    blob_bottom_left = ft.Container(
-        width=150,
-        height=150,
-        border_radius=75,
-        bgcolor=ft.Colors.with_opacity(0.08, ft.Colors.CYAN_200),
+    footer = ft.Text(
+        "Kasir Gorden · Aplikasi Mobile",
+        size=11,
+        color=t["text_muted"],
+        text_align=ft.TextAlign.CENTER,
     )
 
-    background = ft.Container(
-        content=ft.Stack(
+    body = ft.Container(
+        content=ft.Column(
             controls=[
-                ft.Container(content=blob_top_right, top=-60, right=-60),
-                ft.Container(content=blob_bottom_left, bottom=-40, left=-40),
-                ft.Container(content=form_card, alignment=ft.Alignment.CENTER, expand=True),
+                top_bar,
+                ft.Container(expand=True),
+                ft.Container(content=form_card, alignment=ft.Alignment.CENTER),
+                ft.Container(expand=True),
+                ft.Container(content=footer, alignment=ft.Alignment.CENTER, padding=ft.Padding.only(bottom=8)),
             ],
             expand=True,
+            horizontal_alignment=ft.CrossAxisAlignment.CENTER,
         ),
         expand=True,
-        gradient=ft.LinearGradient(
-            begin=ft.Alignment.TOP_CENTER,
-            end=ft.Alignment.BOTTOM_CENTER,
-            colors=[BG_TOP, BG_BOTTOM],
-        ),
-        padding=ft.Padding.symmetric(horizontal=20, vertical=40),
+        bgcolor=t["bg_app"],
+        padding=ft.Padding.symmetric(horizontal=20, vertical=16),
     )
 
     return ft.View(
         route="/login",
-        controls=[background],
+        controls=[body],
         padding=0,
-        bgcolor=BG_TOP,
+        bgcolor=t["bg_app"],
         scroll=ft.ScrollMode.AUTO,
     )

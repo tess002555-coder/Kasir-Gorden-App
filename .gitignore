@@ -18,5 +18,7 @@ mobile/build/
 mobile/backups/
 desktop/database/ai_config.json
 desktop/assets/gemini_paket/
+mobile/database/ai_config.json
+mobile/assets/gemini_paket/
 *.log
 *.tmp
