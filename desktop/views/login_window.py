@@ -1,5 +1,6 @@
+import os
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QColor, QPalette
+from PyQt6.QtGui import QColor, QIcon, QPalette, QPixmap
 from PyQt6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -11,7 +12,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from controllers.auth_controller import AuthController
-from database.db import ambil_toko_settings
+from database.db import ambil_toko_settings, resolve_asset_path
 from utils.theme import theme_manager
 
 
@@ -24,6 +25,9 @@ class LoginWindow(QWidget):
         self.setObjectName("loginRoot")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setWindowTitle("Masuk — Kasir Gorden")
+        ico_path = resolve_asset_path("assets/app_logo.ico")
+        if ico_path and os.path.exists(ico_path):
+            self.setWindowIcon(QIcon(ico_path))
         self.setFixedSize(440, 520)
 
         root_layout = QVBoxLayout(self)
@@ -57,15 +61,42 @@ class LoginWindow(QWidget):
         except Exception:
             pass
 
+        header_row = QHBoxLayout()
+        header_row.setContentsMargins(0, 0, 0, 0)
+        header_row.setSpacing(12)
+
+        self.lbl_login_logo = QLabel()
+        self.lbl_login_logo.setFixedSize(44, 44)
+        self.lbl_login_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo_path = resolve_asset_path("assets/app_logo.png")
+        if logo_path and os.path.exists(logo_path):
+            pm = QPixmap(logo_path)
+            if not pm.isNull():
+                self.lbl_login_logo.setPixmap(
+                    pm.scaled(
+                        44,
+                        44,
+                        Qt.AspectRatioMode.KeepAspectRatio,
+                        Qt.TransformationMode.SmoothTransformation,
+                    )
+                )
+
+        title_col = QVBoxLayout()
+        title_col.setContentsMargins(0, 0, 0, 0)
+        title_col.setSpacing(2)
+
         title = QLabel(store_name or "Kasir Gorden")
         title.setProperty("role", "pageTitle")
-        box_layout.addWidget(title)
-
-        box_layout.addSpacing(4)
         subtitle = QLabel("Masuk ke akun kasir untuk melanjutkan.")
         subtitle.setProperty("role", "pageSubtitle")
         subtitle.setWordWrap(True)
-        box_layout.addWidget(subtitle)
+
+        title_col.addWidget(title)
+        title_col.addWidget(subtitle)
+
+        header_row.addWidget(self.lbl_login_logo, alignment=Qt.AlignmentFlag.AlignVCenter)
+        header_row.addLayout(title_col, 1)
+        box_layout.addLayout(header_row)
 
         box_layout.addSpacing(22)
         divider = QFrame()

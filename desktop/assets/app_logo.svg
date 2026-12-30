@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Deep Pine squircle background gradient -->
+    <linearGradient id="bgPine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2E634D"/>
+      <stop offset="100%" stop-color="#1B3F30"/>
+    </linearGradient>
+
+    <!-- Warm daylight window glass gradient -->
+    <linearGradient id="windowGlow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F7F3E9" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#DCE4DC" stop-opacity="0.11"/>
+    </linearGradient>
+
+    <!-- Brushed champagne rod & finial gradient -->
+    <linearGradient id="rodGold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F2EAE0"/>
+      <stop offset="50%" stop-color="#D4C2A2"/>
+      <stop offset="100%" stop-color="#AC9672"/>
+    </linearGradient>
+
+    <!-- Curtain linen fabric base gradient -->
+    <linearGradient id="curtainMain" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FCF9F3"/>
+      <stop offset="65%" stop-color="#F0EBE1"/>
+      <stop offset="100%" stop-color="#E1D9CA"/>
+    </linearGradient>
+
+    <!-- Subtle inner fold shadow (purely inside panel bounds) -->
+    <linearGradient id="foldShadeL" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#C8C1B2" stop-opacity="0.62"/>
+      <stop offset="55%" stop-color="#DBD5C8" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#FCF9F3" stop-opacity="0.0"/>
+    </linearGradient>
+
+    <linearGradient id="foldShadeR" x1="1" y1="0" x2="0" y2="0">
+      <stop offset="0%" stop-color="#C8C1B2" stop-opacity="0.62"/>
+      <stop offset="55%" stop-color="#DBD5C8" stop-opacity="0.25"/>
+      <stop offset="100%" stop-color="#FCF9F3" stop-opacity="0.0"/>
+    </linearGradient>
+
+    <!-- Tieback band gradient -->
+    <linearGradient id="tieBand" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EDE1CC"/>
+      <stop offset="55%" stop-color="#CDB998"/>
+      <stop offset="100%" stop-color="#A68F6B"/>
+    </linearGradient>
+
+    <!-- Subtle shadow band under curtain rod & sill -->
+    <linearGradient id="sillGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#E4D6BE"/>
+      <stop offset="100%" stop-color="#B9A582"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Rounded Squircle Badge -->
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bgPine)"/>
+  <rect x="18" y="18" width="476" height="476" rx="110" fill="none" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="3"/>
+
+  <!-- Architectural Window Pane Behind -->
+  <rect x="148" y="138" width="216" height="252" rx="6" fill="url(#windowGlow)"/>
+  <rect x="148" y="138" width="216" height="252" rx="6" fill="none" stroke="#EFEAE0" stroke-opacity="0.22" stroke-width="3"/>
+  <!-- Delicate Window Mullions -->
+  <line x1="256" y1="140" x2="256" y2="388" stroke="#EFEAE0" stroke-opacity="0.22" stroke-width="4"/>
+  <line x1="150" y1="264" x2="362" y2="264" stroke="#EFEAE0" stroke-opacity="0.22" stroke-width="4"/>
+
+  <!-- Soft ground shadow below window sill -->
+  <rect x="112" y="402" width="288" height="10" rx="5" fill="#0E221A" fill-opacity="0.32"/>
+
+  <!-- Subtle curtain drop shadows directly on window -->
+  <path d="M 128 142 L 252 142 C 244 198, 212 248, 180 286 C 198 322, 218 358, 230 394 L 128 394 Z"
+        fill="#0E221A" fill-opacity="0.22"/>
+  <path d="M 384 142 L 260 142 C 268 198, 300 248, 332 286 C 314 322, 294 358, 282 394 L 384 394 Z"
+        fill="#0E221A" fill-opacity="0.22"/>
+
+  <!-- LEFT CURTAIN PANEL -->
+  <path d="M 122 136
+           L 246 136
+           C 238 192, 206 242, 174 282
+           C 192 318, 212 356, 224 394
+           L 122 394
+           C 118 354, 120 318, 126 284
+           C 120 240, 118 188, 122 136 Z"
+        fill="url(#curtainMain)"/>
+
+  <!-- Left panel inner pleat folds (strictly within left panel path) -->
+  <path d="M 150 136 L 178 136 C 170 190, 158 238, 148 282 C 154 322, 162 358, 166 394 L 142 394 C 141 358, 140 322, 139 282 C 143 238, 146 190, 150 136 Z"
+        fill="url(#foldShadeL)"/>
+  <path d="M 192 136 L 222 136 C 210 190, 188 238, 166 282 C 180 320, 194 358, 204 394 L 180 394 C 172 358, 162 320, 156 282 C 169 238, 182 190, 192 136 Z"
+        fill="url(#foldShadeL)"/>
+  <!-- Subtle left outer fold -->
+  <path d="M 122 136 L 136 136 C 134 190, 134 238, 134 282 C 132 322, 132 358, 134 394 L 122 394 C 119 354, 120 318, 126 284 C 120 240, 118 188, 122 136 Z"
+        fill="url(#foldShadeL)" opacity="0.65"/>
+
+  <!-- RIGHT CURTAIN PANEL -->
+  <path d="M 390 136
+           L 266 136
+           C 274 192, 306 242, 338 282
+           C 320 318, 300 356, 288 394
+           L 390 394
+           C 394 354, 392 318, 386 284
+           C 392 240, 394 188, 390 136 Z"
+        fill="url(#curtainMain)"/>
+
+  <!-- Right panel inner pleat folds (strictly within right panel path) -->
+  <path d="M 362 136 L 334 136 C 342 190, 354 238, 364 282 C 358 322, 350 358, 346 394 L 370 394 C 371 358, 372 322, 373 282 C 369 238, 366 190, 362 136 Z"
+        fill="url(#foldShadeR)"/>
+  <path d="M 320 136 L 290 136 C 302 190, 324 238, 346 282 C 332 320, 318 358, 308 394 L 332 394 C 340 358, 350 320, 356 282 C 343 238, 330 190, 320 136 Z"
+        fill="url(#foldShadeR)"/>
+  <!-- Subtle right outer fold -->
+  <path d="M 390 136 L 376 136 C 378 190, 378 238, 378 282 C 380 322, 380 358, 378 394 L 390 394 C 393 354, 392 318, 386 284 C 392 240, 394 188, 390 136 Z"
+        fill="url(#foldShadeR)" opacity="0.65"/>
+
+  <!-- Subtle Tieback Contact Shadows (strictly inside panel width) -->
+  <path d="M 124 288 C 142 296, 160 296, 178 288 L 180 296 C 160 304, 142 304, 125 296 Z"
+        fill="#1B3F30" fill-opacity="0.16"/>
+  <path d="M 388 288 C 370 296, 352 296, 334 288 L 332 296 C 352 304, 370 304, 387 296 Z"
+        fill="#1B3F30" fill-opacity="0.16"/>
+
+  <!-- Tieback Bands (Left & Right) -->
+  <path d="M 121 273 C 140 281, 159 281, 178 273 L 180 289 C 160 297, 139 297, 121 289 Z"
+        fill="url(#tieBand)"/>
+  <path d="M 391 273 C 372 281, 353 281, 334 273 L 332 289 C 352 297, 373 297, 391 289 Z"
+        fill="url(#tieBand)"/>
+
+  <!-- Window Sill Grounding Bar -->
+  <rect x="108" y="393" width="296" height="11" rx="5.5" fill="url(#sillGrad)"/>
+
+  <!-- Curtain Heading Rings (cleanly tucked between rod & panel top) -->
+  <g fill="none" stroke="url(#rodGold)" stroke-width="5">
+    <circle cx="136" cy="134" r="6.5"/>
+    <circle cx="164" cy="134" r="6.5"/>
+    <circle cx="192" cy="134" r="6.5"/>
+    <circle cx="220" cy="134" r="6.5"/>
+    <circle cx="242" cy="134" r="6.5"/>
+    <circle cx="270" cy="134" r="6.5"/>
+    <circle cx="292" cy="134" r="6.5"/>
+    <circle cx="320" cy="134" r="6.5"/>
+    <circle cx="348" cy="134" r="6.5"/>
+    <circle cx="376" cy="134" r="6.5"/>
+  </g>
+
+  <!-- Subtle shadow directly under curtain rod -->
+  <rect x="108" y="128" width="296" height="5" rx="2.5" fill="#0E221A" fill-opacity="0.22"/>
+
+  <!-- Top Curtain Rod & Finials -->
+  <rect x="106" y="114" width="300" height="15" rx="7.5" fill="url(#rodGold)"/>
+  <circle cx="100" cy="121.5" r="14.5" fill="url(#rodGold)"/>
+  <circle cx="412" cy="121.5" r="14.5" fill="url(#rodGold)"/>
+  <!-- Crisp specular highlights on finials -->
+  <circle cx="95" cy="116" r="4.2" fill="#FFFFFF" fill-opacity="0.48"/>
+  <circle cx="407" cy="116" r="4.2" fill="#FFFFFF" fill-opacity="0.48"/>
+</svg>

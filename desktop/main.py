@@ -1,5 +1,8 @@
+import ctypes
+import os
 import sys
 from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QIcon, QPixmap
 from PyQt6.QtWidgets import (
     QApplication,
     QFrame,
@@ -12,7 +15,32 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 from controllers.auth_controller import AuthController
-from database.db import ambil_toko_settings, init_database
+from database.db import ambil_toko_settings, init_database, resolve_asset_path
+
+
+def get_app_icon() -> QIcon:
+    """Mengambil ikon aplikasi multi-resolusi (fallback ke PNG)."""
+    for rel in ("assets/app_logo.ico", "assets/app_logo.png"):
+        path = resolve_asset_path(rel)
+        if path and os.path.exists(path):
+            return QIcon(path)
+    return QIcon()
+
+
+def get_logo_pixmap(size: int) -> QPixmap:
+    """Mengambil QPixmap logo aplikasi dengan smoothing tajam."""
+    path = resolve_asset_path("assets/app_logo.png")
+    if not path or not os.path.exists(path):
+        return QPixmap()
+    pm = QPixmap(path)
+    if pm.isNull():
+        return QPixmap()
+    return pm.scaled(
+        size,
+        size,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
 from utils.theme import repolish, theme_manager
 from views.dashboard_input import DashboardInput
 from views.data_barang import DataBarang
@@ -29,6 +57,7 @@ class MainWindow(QWidget):
         self.setObjectName("rootWindow")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         self.setWindowTitle("Kasir Gorden")
+        self.setWindowIcon(get_app_icon())
         self.resize(1200, 780)
         self.setMinimumSize(980, 640)
 
@@ -46,9 +75,20 @@ class MainWindow(QWidget):
         sidebar_layout.setSpacing(4)
 
         # Identitas brand
-        brand_box = QVBoxLayout()
-        brand_box.setContentsMargins(10, 0, 10, 16)
-        brand_box.setSpacing(2)
+        brand_box = QHBoxLayout()
+        brand_box.setContentsMargins(8, 0, 8, 14)
+        brand_box.setSpacing(10)
+
+        self.lbl_app_logo = QLabel()
+        self.lbl_app_logo.setFixedSize(36, 36)
+        self.lbl_app_logo.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        logo_pm = get_logo_pixmap(36)
+        if not logo_pm.isNull():
+            self.lbl_app_logo.setPixmap(logo_pm)
+
+        brand_text = QVBoxLayout()
+        brand_text.setContentsMargins(0, 0, 0, 0)
+        brand_text.setSpacing(1)
 
         lbl_app_name = QLabel("Kasir Gorden")
         lbl_app_name.setProperty("role", "brandTitle")
@@ -56,8 +96,11 @@ class MainWindow(QWidget):
         self.lbl_store_sub.setProperty("role", "brandSub")
         self.lbl_store_sub.setWordWrap(True)
 
-        brand_box.addWidget(lbl_app_name)
-        brand_box.addWidget(self.lbl_store_sub)
+        brand_text.addWidget(lbl_app_name)
+        brand_text.addWidget(self.lbl_store_sub)
+
+        brand_box.addWidget(self.lbl_app_logo, alignment=Qt.AlignmentFlag.AlignVCenter)
+        brand_box.addLayout(brand_text, 1)
         sidebar_layout.addLayout(brand_box)
 
         top_line = QFrame()
@@ -263,7 +306,12 @@ class AppController:
 
 
 if __name__ == "__main__":
+    try:
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("KasirGorden.Desktop.App")
+    except Exception:
+        pass
     app = QApplication(sys.argv)
+    app.setWindowIcon(get_app_icon())
     controller = AppController()
     controller.start()
     sys.exit(app.exec())
