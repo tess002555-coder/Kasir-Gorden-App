@@ -17,5 +17,6 @@ Thumbs.db
 mobile/build/
 mobile/backups/
 desktop/database/ai_config.json
+desktop/assets/gemini_paket/
 *.log
 *.tmp

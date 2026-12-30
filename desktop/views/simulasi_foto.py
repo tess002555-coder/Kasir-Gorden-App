@@ -12,9 +12,10 @@ import copy
 from datetime import datetime
 import math
 import os
-from PyQt6.QtCore import Qt, QThread, QTimer, pyqtSignal
-from PyQt6.QtGui import QAction, QActionGroup, QPixmap
+from PyQt6.QtCore import Qt, QThread, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QAction, QActionGroup, QDesktopServices, QPixmap
 from PyQt6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QColorDialog,
     QComboBox,
@@ -43,7 +44,11 @@ from database.db import (
     ambil_semua_pesanan,
     simpan_foto_pesanan,
 )
-from utils.ai_photo_service import render_with_gemini_ai
+from utils.ai_photo_service import (
+    GEMINI_WEB_URL,
+    export_gemini_prompt_bundle,
+    render_with_gemini_ai,
+)
 from utils.curtain_renderer import export_curtain_animation_gif, render_curtain_layer
 from utils.theme import repolish, theme_manager
 from views.photo_canvas import PhotoEditorCanvas, _pil_to_qpixmap
@@ -176,6 +181,111 @@ class _GifExportWorker(QThread):
             self.finished_ok.emit(out)
         except Exception as ex:
             self.failed.emit(str(ex))
+
+
+class _GeminiPromptDialog(QDialog):
+    """Dialog pratinjau prompt Gemini Web beserta paket file gambar siap unggah."""
+
+    def __init__(self, bundle: dict, parent=None):
+        super().__init__(parent)
+        self.bundle = bundle
+        self.setWindowTitle("Prompt & Paket Gemini Web")
+        self.setMinimumSize(580, 480)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(10)
+
+        lbl_title = QLabel("Prompt & Paket Gemini Web")
+        lbl_title.setProperty("role", "sectionTitle")
+        layout.addWidget(lbl_title)
+
+        lbl_guide = QLabel(
+            "1. Klik Buka Folder & Gemini Web di bawah.\n"
+            "2. Tarik (drag & drop) file gambar dari folder yang terbuka ke chat Gemini.\n"
+            "3. Tekan Ctrl+V lalu kirim. Setelah hasil jadi, unduh gambarnya lalu klik Impor Hasil AI di aplikasi."
+        )
+        lbl_guide.setProperty("role", "muted")
+        lbl_guide.setWordWrap(True)
+        layout.addWidget(lbl_guide)
+
+        # Ringkasan file yang disiapkan
+        card_files = QFrame()
+        card_files.setProperty("card", "true")
+        files_lay = QVBoxLayout(card_files)
+        files_lay.setContentsMargins(12, 10, 12, 10)
+        files_lay.setSpacing(4)
+
+        folder_path = bundle.get("folder", "")
+        lbl_folder = QLabel(f"Folder paket: {folder_path}")
+        lbl_folder.setProperty("role", "fieldLabel")
+        lbl_folder.setWordWrap(True)
+        lbl_folder.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        files_lay.addWidget(lbl_folder)
+
+        manifest = bundle.get("manifest") or []
+        bullet_lines = "\n".join(f"• {fname} — {role}" for fname, role in manifest)
+        lbl_manifest = QLabel(bullet_lines or "Tidak ada file gambar.")
+        lbl_manifest.setProperty("role", "muted")
+        lbl_manifest.setWordWrap(True)
+        files_lay.addWidget(lbl_manifest)
+        layout.addWidget(card_files)
+
+        lbl_prompt = QLabel("Prompt (dapat diedit sebelum disalin)")
+        lbl_prompt.setProperty("role", "fieldLabel")
+        layout.addWidget(lbl_prompt)
+
+        self.txt_prompt = QTextEdit()
+        self.txt_prompt.setPlainText(bundle.get("prompt", ""))
+        layout.addWidget(self.txt_prompt, 1)
+
+        self.lbl_copy_status = QLabel("Prompt sudah otomatis disalin ke clipboard (siap Ctrl+V).")
+        self.lbl_copy_status.setProperty("role", "muted")
+        layout.addWidget(self.lbl_copy_status)
+
+        row_btn = QHBoxLayout()
+        row_btn.setSpacing(8)
+
+        self.btn_salin = QPushButton("Salin Prompt")
+        self.btn_salin.setProperty("variant", "secondary")
+        self.btn_salin.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_salin.clicked.connect(self._salin_prompt)
+
+        self.btn_buka_folder = QPushButton("Buka Folder")
+        self.btn_buka_folder.setProperty("variant", "secondary")
+        self.btn_buka_folder.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_buka_folder.clicked.connect(self._buka_folder)
+
+        self.btn_buka_keduanya = QPushButton("Buka Folder && Gemini Web")
+        self.btn_buka_keduanya.setProperty("variant", "primary")
+        self.btn_buka_keduanya.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_buka_keduanya.clicked.connect(self._buka_folder_dan_gemini)
+
+        self.btn_tutup = QPushButton("Tutup")
+        self.btn_tutup.setProperty("variant", "secondary")
+        self.btn_tutup.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_tutup.clicked.connect(self.accept)
+
+        row_btn.addWidget(self.btn_salin)
+        row_btn.addWidget(self.btn_buka_folder)
+        row_btn.addStretch()
+        row_btn.addWidget(self.btn_buka_keduanya)
+        row_btn.addWidget(self.btn_tutup)
+        layout.addLayout(row_btn)
+
+    def _salin_prompt(self) -> None:
+        QApplication.clipboard().setText(self.txt_prompt.toPlainText())
+        self.lbl_copy_status.setText("Prompt berhasil disalin ke clipboard (siap Ctrl+V).")
+
+    def _buka_folder(self) -> None:
+        folder = self.bundle.get("folder", "")
+        if folder:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(folder))
+
+    def _buka_folder_dan_gemini(self) -> None:
+        self._salin_prompt()
+        self._buka_folder()
+        QDesktopServices.openUrl(QUrl(GEMINI_WEB_URL))
 
 
 class _TautkanPesananDialog(QDialog):
@@ -531,9 +641,9 @@ class SimulasiFotoWidget(QWidget):
         lay_props.addWidget(self.chk_shadow)
         right_lay.addWidget(card_props)
 
-        # 4. Kartu Render AI (Opsional)
-        card_ai, lay_ai = _panel_card("Render AI (Opsional)")
-        lbl_ai_info = QLabel("Gunakan Gemini API Key di Pengaturan untuk hasil fotorealistis.")
+        # 4. Kartu Gemini AI (Gratis via Gemini Web atau Render API Opsional)
+        card_ai, lay_ai = _panel_card("Gemini AI")
+        lbl_ai_info = QLabel("Buat prompt & paket foto gratis untuk Gemini Web, atau render langsung via API Key.")
         lbl_ai_info.setProperty("role", "muted")
         lbl_ai_info.setWordWrap(True)
         lay_ai.addWidget(lbl_ai_info)
@@ -543,12 +653,31 @@ class SimulasiFotoWidget(QWidget):
         self.input_catatan_ai.setFixedHeight(58)
         lay_ai.addWidget(self.input_catatan_ai)
 
-        self.btn_render_ai = QPushButton("Render AI")
+        self.btn_buat_prompt_gemini = QPushButton("Buat Prompt Gemini")
+        self.btn_buat_prompt_gemini.setProperty("variant", "primary")
+        self.btn_buat_prompt_gemini.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_buat_prompt_gemini.setMinimumHeight(34)
+        self.btn_buat_prompt_gemini.clicked.connect(self.buat_prompt_gemini)
+        lay_ai.addWidget(self.btn_buat_prompt_gemini)
+
+        row_ai_secondary = QHBoxLayout()
+        row_ai_secondary.setSpacing(6)
+
+        self.btn_impor_ai = QPushButton("Impor Hasil AI")
+        self.btn_impor_ai.setProperty("variant", "secondary")
+        self.btn_impor_ai.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.btn_impor_ai.setMinimumHeight(34)
+        self.btn_impor_ai.clicked.connect(self.impor_hasil_ai)
+
+        self.btn_render_ai = QPushButton("Render API")
         self.btn_render_ai.setProperty("variant", "secondary")
         self.btn_render_ai.setCursor(Qt.CursorShape.PointingHandCursor)
         self.btn_render_ai.setMinimumHeight(34)
         self.btn_render_ai.clicked.connect(self.jalankan_render_ai)
-        lay_ai.addWidget(self.btn_render_ai)
+
+        row_ai_secondary.addWidget(self.btn_impor_ai)
+        row_ai_secondary.addWidget(self.btn_render_ai)
+        lay_ai.addLayout(row_ai_secondary)
 
         self.lbl_ai_status = QLabel("")
         self.lbl_ai_status.setProperty("role", "muted")
@@ -1089,7 +1218,7 @@ class SimulasiFotoWidget(QWidget):
         QMessageBox.warning(self, "Gagal Menyimpan GIF", err_msg)
 
     def simpan_gambar(self) -> None:
-        if self.canvas.room_image is None:
+        if self.canvas.room_image is None and self.canvas.ai_image is None:
             QMessageBox.information(self, "Belum Ada Foto", "Buka foto ruangan terlebih dahulu.")
             return
         self.hentikan_animasi_gorden(restore=True)
@@ -1108,7 +1237,7 @@ class SimulasiFotoWidget(QWidget):
             else:
                 img.save(file_path, format="JPEG", quality=92)
             QMessageBox.information(self, "Tersimpan", f"Gambar simulasi berhasil disimpan:\n{file_path}")
-            if self._has_gorden_layer():
+            if self._has_gorden_layer() and not self.canvas.show_ai_result:
                 self.mulai_animasi_gorden(single_cycle=True)
         except Exception as e:
             QMessageBox.critical(self, "Gagal Menyimpan", f"Tidak dapat menyimpan gambar:\n{e}")
@@ -1117,8 +1246,26 @@ class SimulasiFotoWidget(QWidget):
         base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         return os.path.join(base_dir, "assets", "simulasi")
 
+    def _gemini_bundle_root(self) -> str:
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        return os.path.join(base_dir, "assets", "gemini_paket")
+
+    def _collect_layer_summaries(self) -> list[dict]:
+        return [
+            {
+                "nama": l.get("nama", ""),
+                "kategori": l.get("kategori", ""),
+                "color_hex": l.get("color_hex", ""),
+                "pleat_count": l.get("pleat_count", 8),
+                "split_open": l.get("split_open", 0.0),
+                "opacity": l.get("opacity", 0.96),
+                "foto_path": l.get("foto_path", ""),
+            }
+            for l in self.canvas.layers
+        ]
+
     def tautkan_ke_pesanan(self) -> None:
-        if self.canvas.room_image is None:
+        if self.canvas.room_image is None and self.canvas.ai_image is None:
             QMessageBox.information(self, "Belum Ada Foto", "Buka foto ruangan terlebih dahulu.")
             return
         pesanan_rows = ambil_semua_pesanan("")
@@ -1144,10 +1291,64 @@ class SimulasiFotoWidget(QWidget):
                 "Berhasil Ditautkan",
                 f"Gambar simulasi tersimpan dan ditautkan ke pesanan #{id_pesanan}.",
             )
-            if self._has_gorden_layer():
+            if self._has_gorden_layer() and not self.canvas.show_ai_result:
                 self.mulai_animasi_gorden(single_cycle=True)
         except Exception as e:
             QMessageBox.critical(self, "Gagal Menautkan", f"Tidak dapat menautkan foto ke pesanan:\n{e}")
+
+    def buat_prompt_gemini(self) -> dict | None:
+        if self.canvas.room_image is None:
+            QMessageBox.information(self, "Belum Ada Foto", "Buka foto ruangan terlebih dahulu.")
+            return None
+        if not self.canvas.layers:
+            QMessageBox.information(
+                self,
+                "Belum Ada Barang Dipilih",
+                "Pasang minimal 1 barang dari katalog ke foto ruangan terlebih dahulu.",
+            )
+            return None
+
+        self.hentikan_animasi_gorden(restore=True)
+        try:
+            draft_img = self.canvas.export_composite_pil(force_manual=True)
+            bundle = export_gemini_prompt_bundle(
+                room_image=self.canvas.room_image.copy(),
+                draft_image=draft_img,
+                layer_summaries=self._collect_layer_summaries(),
+                extra_notes=self.input_catatan_ai.toPlainText(),
+                output_root=self._gemini_bundle_root(),
+            )
+        except Exception as e:
+            QMessageBox.critical(self, "Gagal Menyiapkan Paket", f"Tidak dapat membuat paket prompt Gemini:\n{e}")
+            return None
+
+        QApplication.clipboard().setText(bundle["prompt"])
+        self.lbl_ai_status.setText(
+            f"Paket prompt siap ({len(bundle['image_files'])} foto) dan disalin ke clipboard."
+        )
+        dlg = _GeminiPromptDialog(bundle, parent=self)
+        dlg.exec()
+        return bundle
+
+    def impor_hasil_ai(self) -> None:
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Pilih Gambar Hasil Render Gemini",
+            "",
+            "Image Files (*.png *.jpg *.jpeg *.webp)",
+        )
+        if not file_path:
+            return
+        try:
+            img = Image.open(file_path).convert("RGB")
+            img.thumbnail((1920, 1920), Image.Resampling.LANCZOS)
+            self.hentikan_animasi_gorden(restore=True)
+            self.canvas.set_ai_image(img)
+            self.btn_view_ai.setEnabled(True)
+            self._switch_preview_mode(True)
+            self.lbl_ai_status.setText("Hasil AI berhasil dimuat. Siap disimpan atau ditautkan ke pesanan.")
+        except Exception as e:
+            QMessageBox.critical(self, "Gagal Memuat Gambar", f"Tidak dapat membuka gambar hasil AI:\n{e}")
 
     def jalankan_render_ai(self) -> None:
         if self.canvas.room_image is None:
@@ -1163,16 +1364,7 @@ class SimulasiFotoWidget(QWidget):
             return
 
         draft_img = self.canvas.export_composite_pil(force_manual=True)
-        summaries = [
-            {
-                "nama": l.get("nama", ""),
-                "kategori": l.get("kategori", ""),
-                "color_hex": l.get("color_hex", ""),
-                "split_open": l.get("split_open", 0.0),
-                "foto_path": l.get("foto_path", ""),
-            }
-            for l in self.canvas.layers
-        ]
+        summaries = self._collect_layer_summaries()
         self.btn_render_ai.setEnabled(False)
         self.lbl_ai_status.setText("Merender dengan Gemini AI, mohon tunggu...")
 
